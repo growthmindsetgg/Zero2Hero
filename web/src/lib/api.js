@@ -248,7 +248,8 @@ async function get(path) {
   await ready;
   let r;
   try {
-    r = await fetch(base + path, { cache: 'no-store' });
+    // A time limit, so a network that silently drops the tunnel's traffic counts as a failure (and switches route).
+    r = await fetch(base + path, { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
   } catch (e) {
     await noteFailure();
     throw e;

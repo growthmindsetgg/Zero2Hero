@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 process.env.MONKING_DB = ':memory:';
 const { bus } = await import('./bus.js');
-const { upsertToken, recordEvent } = await import('./engine.js');
+const { upsertToken, recordEvent, getToken, isPhantom } = await import('./engine.js');
 
 function capture() {
   const alerts = [];
@@ -104,4 +104,26 @@ test('pruning drops old tokens, and pins that have gone stale with them', async 
   prune(now + 8 * 24 * 3600_000); // a week later without matching: gone, pin included
   assert.equal(getToken(oldPinned), undefined);
   assert.equal(isPinned(oldPinned), false);
+});
+
+test('a status update for a token we do not have does not create a nameless token', () => {
+  const t = addr(901);
+  assert.equal(upsertToken({ address: t, holders: 12, topHolderShare: 0.4 }), undefined);
+  assert.equal(upsertToken({ address: t, dsUpdatedAt: Date.now() }), undefined);
+  assert.equal(getToken(t), undefined);
+});
+
+test('a source that found the launch can still create the token', () => {
+  const t = addr(902);
+  upsertToken({ address: t, launchpad: 'nadfun', createdAt: Date.now() - 60_000 });
+  assert.equal(getToken(t).launchpad, 'nadfun');
+  upsertToken({ address: t, holders: 3 }); // later status updates apply to it
+  assert.equal(getToken(t).holders, 3);
+});
+
+test('records with no name, symbol or launchpad count as phantoms', () => {
+  assert.equal(isPhantom({ address: addr(903), status: 'curve', holders: 0 }), true);
+  assert.equal(isPhantom({ address: addr(904), symbol: 'X' }), false);
+  assert.equal(isPhantom({ address: addr(905), launchpad: 'direct' }), false);
+  assert.equal(isPhantom({ address: addr(906), sim: true }), false);
 });

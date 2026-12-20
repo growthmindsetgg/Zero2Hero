@@ -32,8 +32,17 @@ export function setWarming(v) {
   bus.emit('sse', { type: 'warming', data: v });
 }
 
+/** A token record with no identity at all (no name, symbol or launchpad). */
+export const isPhantom = (t) => !t.sim && !t.name && !t.symbol && !t.launchpad;
+
 // ---- boot from disk ----
 for (const t of store.loadTokens(Date.now() - KEEP_MS)) {
+  if (isPhantom(t)) {
+    // A record made by a stray status update (holders, prices) for a token we no longer had: no name, no
+    // launchpad and a made-up age. Older versions created these; drop them.
+    dbSafe(() => store.deleteToken(t.address));
+    continue;
+  }
   tokens.set(t.address, t);
   lastSaved.set(t.address, JSON.stringify(t));
 }
@@ -72,6 +81,10 @@ export function upsertToken(partial) {
   const now = Date.now();
   let t = tokens.get(address);
   const isNew = !t;
+  // Only a source that found the launch itself may create a token: it knows the launchpad or the token's
+  // name. Status updates (holders, prices, DEX paid) for a token we don't have, e.g. one pruned after 48 h,
+  // are ignored instead of making a nameless record with a made-up age.
+  if (!t && !(partial.launchpad || partial.name || partial.symbol)) return undefined;
   if (!t) {
     t = { address, createdAt: partial.createdAt ?? now, status: 'curve', vol: {}, txns: {}, holderHistory: [] };
     tokens.set(address, t);

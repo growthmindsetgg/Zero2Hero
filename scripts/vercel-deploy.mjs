@@ -36,7 +36,9 @@ const CSP = [
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' https: data: blob:",
   "media-src 'self' blob: data:",
-  `connect-src 'self' ${api}`,
+  // Any quick-tunnel host too: the tunnel address changes on every restart, and an open tab keeps the
+  // policy it loaded with, so naming only today's address would strand it after the next restart.
+  `connect-src 'self' ${api} https://*.trycloudflare.com`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
@@ -60,6 +62,8 @@ writeFileSync(
           ],
         },
         { source: '/config.json', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
+        { source: '/', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+        { source: '/index.html', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
         { source: '/assets/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
       ],
     },

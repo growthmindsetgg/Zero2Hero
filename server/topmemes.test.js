@@ -24,6 +24,9 @@ test('symbol filters: memes, stablecoins, majors, tokenized stocks', () => {
 test('MON, its wrapped and staked forms, wrapped assets and stocks are left out', () => {
   for (const [s, nm] of [['MON', 'MON'], ['WMON', 'Wrapped MON'], ['shMON', 'ShMonad'], ['LVMON', 'LeverUp MON'], ['aprMON', 'aPriori Monad LST'], ['cbBTC', 'Coinbase Wrapped BTC'], ['WBTC', 'Wrapped BTC'], ['wSPYx', 'Wrapped SP500 xStock'], ['wNVDAx', '0xa8dd'], ['XAUt0', 'XAUt0'], ['ABC', 'Wrapped Something']])
     assert.equal(isBaseAsset(s, nm), true, s);
+  for (const [s, nm] of [['BNCB', 'CEA Industries'], ['TSLAon', 'Tesla (Ondo Tokenized)'], ['AAPL', 'Apple Inc.'], ['XYZ', 'Acme Holdings'], ['SPY', 'SPDR S&P 500 ETF']])
+    assert.equal(isBaseAsset(s, nm), true, s);
+  for (const [s, nm] of [['moncock', 'moncock'], ['MONCAT', 'MONCAT'], ['ANAGO', 'ANAGO'], ['JAMES', 'The Busy Bull of Monad'], ['IGN', 'Ignis'], ['ATL', 'Atlantis'], ['LV', 'LeverUp']]) assert.equal(isBaseAsset(s, nm), false, s);
   for (const [s, nm] of [['CHOG', 'Chog'], ['APR', 'aPriori'], ['Cake', 'PancakeSwap Token'], ['emo', 'emonad'], ['SAVVA.M', 'Content Reward Token'], ['SPIDERMON', 'SPIDER MON']]) assert.equal(isBaseAsset(s, nm), false, s);
 });
 

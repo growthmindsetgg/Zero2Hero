@@ -40,7 +40,11 @@ export const isStable = (sym) => typeof sym === 'string' && (STABLE.has(sym.toUp
 const NOT_MEME = new Set(
   'MON WMON WETH ETH WSTETH WEETH CBETH CBBTC WBTC BTC BTC.B LBTC SOLVBTC XAUT0 PAXG WSOL SOL SHMON SMON GMON APRMON LVMON EZMON MUBOND APR CAKE'.split(' '),
 );
-const STOCK = /^w?[A-Z0-9]{1,6}x$/; // xStocks: NVDAx, wTSLAx, ...
+// Tokenized stocks: xStocks (NVDAx, wTSLAx), Ondo (TSLAon), plus any whose name is a company's.
+const STOCK = /^(w?[A-Z0-9]{1,6}x|[A-Z]{1,6}on)$/;
+const STOCK_SYMBOL = new Set(['BNCB']);
+const COMPANY = /\b(inc|incorporated|corp|corporation|industries|holdings|ltd|limited|plc|n\.v|s\.a|tokenized|xstocks?|ondo|backed|stock|shares|equity|etf)\b\.?/i;
+const isStock = (sym, name) => STOCK.test(sym) || STOCK_SYMBOL.has(sym.toUpperCase()) || (typeof name === 'string' && COMPANY.test(name));
 // Left out of every leaderboard: MON itself and its wrapped / liquid-staked forms, wrapped and bridged assets
 // (WETH, WBTC, cbBTC, gold) and tokenized stocks. They are the chain's plumbing, not tokens people pick.
 const BASE_ASSET = new Set(
@@ -48,7 +52,7 @@ const BASE_ASSET = new Set(
 );
 export const isBaseAsset = (sym, name) => {
   if (typeof sym !== 'string' || !sym) return false;
-  if (BASE_ASSET.has(sym.toUpperCase()) || STOCK.test(sym)) return true;
+  if (BASE_ASSET.has(sym.toUpperCase()) || isStock(sym, name)) return true;
   // "Wrapped …", "Coinbase Wrapped BTC", "aPriori Monad LST", "Staked MON": names that say what they are.
   return typeof name === 'string' && /\b(wrapped|staked|lst)\b/i.test(name);
 };
@@ -56,7 +60,7 @@ const left = (sym, name) => isStable(sym) || isBaseAsset(sym, name);
 export const isMemeSymbol = (sym) => {
   if (typeof sym !== 'string' || !sym) return false;
   if (isStable(sym) || NOT_MEME.has(sym.toUpperCase())) return false;
-  return !STOCK.test(sym);
+  return !isStock(sym);
 };
 
 const n = (x) => (x == null || x === '' || !Number.isFinite(Number(x)) ? 0 : Number(x));

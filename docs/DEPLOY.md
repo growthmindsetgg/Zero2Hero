@@ -18,8 +18,10 @@ shows you). Cloudflare then handles DNS and SSL for you.
 ## Vercel website (permanent free address, no domain needed)
 
 Vercel can't run the Zero2Hero server, but it can serve the website itself at a permanent
-`https://zero2hero….vercel.app` address. The live data keeps coming from the Zero2Hero server (this PC or a
-VPS). The page reads it directly, so Vercel's free request quota isn't spent on live updates.
+address: **https://zero2hero-monad.vercel.app** (also zero2hero-puce.vercel.app). The live data keeps coming
+from the Zero2Hero server (this PC or a VPS). The page reads it directly, so Vercel's free request quota isn't
+spent on live updates. If a network blocks the tunnel address, the page switches to the site's own `/api/*`,
+which Vercel forwards to the server.
 
 1. Install and log in to the Vercel CLI once: `npm i -g vercel` then `vercel login`.
 2. With the server running (`node scripts/public.mjs`), publish the site:

@@ -27,7 +27,13 @@ if (!process.argv.includes('--no-build')) {
 mkdirSync(OUT, { recursive: true });
 for (const f of ['index.html', 'assets', 'config.json', 'vercel.json', 'favicon.svg', 'favicon.ico', 'apple-touch-icon.png']) rmSync(`${OUT}/${f}`, { recursive: true, force: true });
 cpSync(`${ROOT}web/dist`, OUT, { recursive: true });
-writeFileSync(`${OUT}/config.json`, JSON.stringify({ api, updatedAt: new Date().toISOString() }) + '\n');
+// The site's permanent address (zero2hero-monad.vercel.app, a production domain of the project, so it follows
+// every deploy and is public; zero2hero-puce.vercel.app works too): /api/* there is forwarded to the data server (see rewrites below), so a
+// browser that can't reach the tunnel address, or still runs an old copy of the page, gets data through it.
+// `api` stays the project's first address so copies of the page opened there before this change (whose policy
+// allows only their own address) still connect; newer pages use whichever address they were opened from.
+const FIRST = 'https://zero2hero-puce.vercel.app';
+writeFileSync(`${OUT}/config.json`, JSON.stringify({ api: FIRST, direct: api, updatedAt: new Date().toISOString() }) + '\n');
 
 const CSP = [
   "default-src 'self'",
@@ -50,6 +56,7 @@ writeFileSync(
   JSON.stringify(
     {
       cleanUrls: true,
+      rewrites: [{ source: '/api/:path*', destination: `${api}/api/:path*` }],
       headers: [
         {
           source: '/(.*)',
@@ -62,6 +69,7 @@ writeFileSync(
           ],
         },
         { source: '/config.json', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
+        { source: '/api/(.*)', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
         { source: '/', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
         { source: '/index.html', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
         { source: '/assets/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },

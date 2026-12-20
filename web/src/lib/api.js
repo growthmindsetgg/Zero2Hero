@@ -217,23 +217,31 @@ const POLL_MS = 2000;
 const POLL_HIDDEN_MS = 5000;
 
 // Where the live data comes from. Normally the server that served this page (''). The Vercel copy of the site
-// ships a /config.json naming the data server instead, re-published whenever that address changes; it is
-// read again after repeated failures, in case the address moved.
+// ships a /config.json with two ways in: `direct` (the data server's own address, fastest) and `api` (the Vercel
+// site itself, which forwards /api/* to the data server, for networks that block the data server's address).
+// Direct first; every 3 failures in a row switch to the other way and read the file again, in case it moved.
 let base = '';
 let failures = 0;
+let viaProxy = false;
+const origin = (u) => (typeof u === 'string' && /^https:\/\/[^/\s]+$/.test(u.replace(/\/+$/, '')) ? u.replace(/\/+$/, '') : '');
 async function resolveBase() {
   try {
     const r = await fetch('/config.json', { cache: 'no-store' });
     if (!r.ok) return;
-    const { api } = await r.json();
-    if (typeof api === 'string' && /^https:\/\/[^/\s]+$/.test(api.replace(/\/+$/, ''))) base = api.replace(/\/+$/, '');
+    const { api, direct } = await r.json();
+    const d = origin(direct);
+    const a = api ? location.origin : ''; // the Vercel site forwards /api/*, on any of its addresses
+    base = (viaProxy ? a : d) || a || d || base;
   } catch {
     /* served by the data server itself: keep '' */
   }
 }
 const ready = resolveBase();
 async function noteFailure() {
-  if (++failures % 3 === 0) await resolveBase();
+  if (++failures % 3 === 0) {
+    viaProxy = !viaProxy;
+    await resolveBase();
+  }
 }
 
 async function get(path) {

@@ -87,7 +87,9 @@ function pollSince(after, boot) {
 const TRANSPORT = process.env.MONKING_TRANSPORT; // 'sse' | 'poll' to force one
 function transportFor(req) {
   if (TRANSPORT === 'sse' || TRANSPORT === 'poll') return TRANSPORT;
-  return /\.trycloudflare\.com(:\d+)?$/i.test(req.headers.host || '') ? 'poll' : 'sse';
+  // Quick tunnels and the Vercel site's /api forwarding both hold streamed responses back.
+  const hosts = `${req.headers.host || ''} ${req.headers['x-forwarded-host'] || ''}`;
+  return /\.(trycloudflare\.com|vercel\.app)(:\d+)?\b/i.test(hosts) ? 'poll' : 'sse';
 }
 
 setInterval(() => {

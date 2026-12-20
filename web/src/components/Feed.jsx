@@ -24,8 +24,9 @@ const Row = memo(function Row({ t, launchpads, pinned }) {
   const fresh = useClock((now) => now - t.createdAt < FRESH_MS);
   const b = t.txns?.h1?.buys ?? 0;
   const s = t.txns?.h1?.sells ?? 0;
-  // No trades, no volume and no holders: drawn quietly so tokens with real activity stand out.
-  const quiet = !(t.vol?.h1 > 0) && !(t.vol?.m5 > 0) && !(t.vol?.h24 > 0) && !(t.holders > 0) && b + s === 0;
+  // No volume and no holders: drawn quietly so tokens with real activity stand out. (A lone launch buy, like
+  // the copy-paste bot tokens' own first trade, does not count as activity.)
+  const quiet = !(t.vol?.h1 > 0) && !(t.vol?.m5 > 0) && !(t.vol?.h24 > 0) && !(t.holders > 0);
   return (
     <tr className={`${pinned ? 'is-pinned' : ''} ${fresh ? 'is-fresh' : ''} ${quiet ? 'is-quiet' : ''}`}>
       <td className="c-token">

@@ -5,7 +5,6 @@
 //
 // sharp is only a dev tool for this script (--no-save keeps it out of package.json); the site itself has no
 // runtime dependency on it. Outputs, all in web/public:
-//   favicon-32.png        32x32, for browsers that don't take SVG icons
 //   favicon.ico           16, 32 and 48 px PNGs in one ICO, for /favicon.ico requests
 //   apple-touch-icon.png  180x180, full-bleed square (iOS rounds the corners itself)
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -53,7 +52,6 @@ const sizes = [16, 32, 48];
 const icoImages = [];
 for (const size of sizes) icoImages.push({ size, data: await png(svg, size) });
 
-writeFileSync(pub('favicon-32.png'), icoImages[1].data);
 writeFileSync(pub('favicon.ico'), ico(icoImages));
 writeFileSync(pub('apple-touch-icon.png'), await png(square, 180));
-console.log('Wrote favicon-32.png, favicon.ico (16/32/48) and apple-touch-icon.png in web/public');
+console.log('Wrote favicon.ico (16/32/48) and apple-touch-icon.png in web/public');

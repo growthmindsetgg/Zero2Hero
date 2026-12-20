@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { Mark } from './Logo.jsx';
 
 // Full-screen S-tier celebration: a spinning, mirror-gold 3D "S" on a glossy medallion, orbiting coloured
 // lights, a spinning gold ring and falling gold confetti, over CSS light rays. three.js is loaded only
@@ -42,7 +43,7 @@ async function start(canvas, { onDone }) {
   camera.position.set(0, 0, 6.6);
 
   const gold = new THREE.MeshPhysicalMaterial({ color: 0xffc23d, metalness: 1, roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x3a2200, emissiveIntensity: 0.25 });
-  const darkGloss = new THREE.MeshPhysicalMaterial({ color: 0x2a1250, metalness: 0.4, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.04 });
+  const darkGloss = new THREE.MeshPhysicalMaterial({ color: 0x0f1a3d, metalness: 0.4, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.04 });
 
   const hero = new THREE.Group();
   scene.add(hero);
@@ -76,7 +77,7 @@ async function start(canvas, { onDone }) {
   scene.add(ring2);
 
   // coloured orbiting lights make the gold flash
-  const lights = [0xff3dcb, 0x3de0ff, 0xffe27a, 0x8a6bff].map((c) => {
+  const lights = [0xffc233, 0x5b9bff, 0xffffff, 0xff7a45].map((c) => {
     const l = new THREE.PointLight(c, 30, 12, 1.6);
     scene.add(l);
     return l;
@@ -90,7 +91,7 @@ async function start(canvas, { onDone }) {
     new THREE.MeshStandardMaterial({ metalness: 0.9, roughness: 0.25, side: THREE.DoubleSide }),
     COUNT,
   );
-  const palette = [0xffc23d, 0xffe27a, 0xff3dcb, 0x3de0ff, 0xffffff, 0x8a6bff].map((c) => new THREE.Color(c));
+  const palette = [0xffc233, 0xffe08a, 0xff7a45, 0x5b9bff, 0xffffff, 0x2ec4b6].map((c) => new THREE.Color(c));
   const bits = Array.from({ length: COUNT }, (_, i) => {
     confetti.setColorAt(i, palette[i % palette.length]);
     return {
@@ -220,6 +221,9 @@ export function STierCelebration({ show, onClose }) {
       <canvas ref={canvas} className="stier-canvas" aria-hidden="true" />
       {still && <div className="stier-badge" aria-hidden="true">S</div>}
       <div className="stier-text">
+        <p className="stier-brand">
+          <Mark size={22} /> Zero2Hero
+        </p>
         <p className="stier-kicker">S tier hit</p>
         <p className="stier-name">
           {t?.name ?? 'Token'} <span>${t?.symbol ?? '???'}</span>

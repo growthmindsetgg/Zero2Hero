@@ -28,7 +28,7 @@ export function isPublic(req) {
   return PROXY_HEADERS.some((h) => req.headers[h] !== undefined);
 }
 
-// Changes must also come from a MonKing page on this computer, not from another website open in the
+// Changes must also come from a Zero2Hero page on this computer, not from another website open in the
 // owner's browser (which can send requests to 127.0.0.1 too) or a rebound DNS name.
 const LOCAL_NAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const hostOf = (v) => {

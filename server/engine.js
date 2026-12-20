@@ -1,0 +1,232 @@
+// The engine owns the live token set, records lifecycle events and streams token patches to browsers over SSE.
+// Each browser checks tokens against its visitor's own filters (shared/hits.js). The server also keeps its own
+// pinned hits, from the server's settings, and emits them on the bus as 'alert' for the Telegram bot (later).
+import { bus } from './bus.js';
+import { store } from './db.js';
+import { getSettings } from './settings.js';
+import { holderGain } from '../shared/filters.js';
+import { nextHit, markSeen, markDismissed } from '../shared/hits.js';
+
+const KEEP_MS = 48 * 3600_000; // how long tokens stay in memory / the feed
+const HOLDER_HISTORY_MS = 60 * 60_000;
+const SNAPSHOT_TOKENS = 600;
+
+const tokens = new Map(); // address(lowercase) -> token
+const hits = new Map(); // address -> hit
+const dirty = new Set();
+const status = {}; // source name -> { ok, detail, at }
+let warming = false; // true while backfilling history: no popups/alerts
+
+export function setWarming(v) {
+  if (warming === v) return;
+  warming = v;
+  bus.emit('sse', { type: 'warming', data: v });
+}
+
+// ---- boot from disk ----
+for (const t of store.loadTokens(Date.now() - KEEP_MS)) tokens.set(t.address, t);
+for (const h of store.loadHits()) if (tokens.has(h.token)) hits.set(h.token, h);
+
+// Browsers get the holder history too (at most an hour of samples): the "Holder rush" signal needs it.
+export function publicToken(t) {
+  return { ...t, holders10m: holderGain(t, 10) };
+}
+
+export function getToken(address) {
+  return tokens.get(address?.toLowerCase());
+}
+
+export function allTokens() {
+  return [...tokens.values()];
+}
+
+/**
+ * Merge fields into a token. Creates it if unknown (needs name/symbol/createdAt for a nice row,
+ * but missing fields are tolerated and can be filled by enrichment later).
+ */
+export function upsertToken(partial) {
+  const address = partial.address.toLowerCase();
+  const now = Date.now();
+  let t = tokens.get(address);
+  const isNew = !t;
+  if (!t) {
+    t = { address, createdAt: partial.createdAt ?? now, status: 'curve', vol: {}, txns: {}, holderHistory: [] };
+    tokens.set(address, t);
+  }
+  for (const [k, v] of Object.entries(partial)) {
+    if (v === undefined || k === 'address') continue;
+    if ((k === 'vol' || k === 'txns' || k === 'socials') && v && typeof v === 'object') t[k] = { ...t[k], ...v };
+    else t[k] = v;
+  }
+  if (partial.holders != null) {
+    const h = t.holderHistory;
+    const last = h[h.length - 1];
+    if (!last || last[1] !== partial.holders || now - last[0] > 60_000) h.push([now, partial.holders]);
+    while (h.length && h[0][0] < now - HOLDER_HISTORY_MS) h.shift();
+  }
+  t.updatedAt = now;
+  dirty.add(address);
+  if (isNew) {
+    store.addEvent('launch', address, { launchpad: t.launchpad, name: t.name, symbol: t.symbol }, t.createdAt);
+    bus.emit('sse', { type: 'launch', data: publicToken(t) });
+  }
+  return t;
+}
+
+const STATUS_FOR = { graduated: 'migrated', migrated: 'migrated' };
+const FRESH_MS = 5 * 60_000; // older events are recorded quietly (no popup), e.g. during backfill
+
+/** One-shot lifecycle events (deduplicated per token): graduated, migrated, dex_paid. */
+export function recordEvent(type, address, data = {}) {
+  address = address.toLowerCase();
+  const t = tokens.get(address);
+  const ts = data.ts ?? Date.now();
+  const fields = {};
+  if (type === 'graduated') fields.graduatedAt = ts;
+  if (type === 'migrated') fields.migratedAt = ts;
+  if (type === 'dex_paid') fields.dexPaidAt = ts;
+  if (STATUS_FOR[type]) fields.status = STATUS_FOR[type];
+  if (data.pool) fields.pool = data.pool;
+  if (data.dex) fields.dex = data.dex;
+  if (t) upsertToken({ address, ...fields });
+
+  const payload = {
+    ...data,
+    name: t?.name,
+    symbol: t?.symbol,
+    image: t?.image,
+    launchpad: t?.launchpad,
+    mcapUsd: t?.mcapUsd,
+    sim: t?.sim || data.sim || undefined,
+  };
+  // Old events (history) are stored quietly. A source that just detected a change passes fresh: true,
+  // because the event's own timestamp (payment time, pool creation) can be older than the detection.
+  const stale = !data.fresh && Date.now() - ts > FRESH_MS;
+  const silent = !!data.silent || warming || stale;
+  delete payload.silent;
+  delete payload.fresh;
+  const id = store.addEvent(type, address, payload, ts);
+  if (!id) return false; // already recorded
+  const ev = { id, type, token: address, ts, ...payload };
+  bus.emit('sse', { type: 'event', data: silent ? { ...ev, silent: true } : ev });
+  if (!silent) bus.emit('alert', ev);
+  return true;
+}
+
+// Status details are shown to every visitor and can carry raw error text: drop file paths, keep it short.
+const cleanDetail = (d) =>
+  d == null
+    ? d
+    : String(d)
+        .replace(/[A-Za-z]:[\\/][^\s'"]*/g, '[path]')
+        .replace(/\/(?:Users|home|root|tmp)\/[^\s'"]*/g, '[path]')
+        .slice(0, 120);
+
+export function setStatus(source, ok, detail) {
+  detail = cleanDetail(detail);
+  const prev = status[source];
+  status[source] = { ok, detail, at: Date.now() };
+  if (!prev || prev.ok !== ok || prev.detail !== detail) bus.emit('sse', { type: 'status', data: status });
+}
+
+export function getStatus() {
+  return status;
+}
+
+// ---- hits ----
+
+function saveHit(h) {
+  hits.set(h.token, h);
+  store.saveHit(h);
+}
+
+function evaluateToken(t, settings, now, quiet = false) {
+  const prev = hits.get(t.address);
+  const { hit, changed, alert } = nextHit(prev, t, settings, now);
+  if (!hit) return;
+  if (changed) saveHit(hit);
+  else hits.set(t.address, hit);
+  if (alert && !hit.dismissed && !quiet) {
+    bus.emit('alert', { type: alert, token: t.address, ts: now, score: hit.score, kind: hit.kind, name: t.name, symbol: t.symbol, launchpad: t.launchpad, reasons: hit.reasons });
+  }
+}
+
+export function isPinned(address) {
+  const h = hits.get(address?.toLowerCase());
+  return !!h && !h.dismissed;
+}
+
+export function ackHit(address) {
+  const h = hits.get(address?.toLowerCase());
+  if (!h) return null;
+  const next = markSeen(h);
+  saveHit(next);
+  return next;
+}
+
+export function dismissHit(address) {
+  const h = hits.get(address?.toLowerCase());
+  if (!h) return null;
+  const next = markDismissed(h);
+  saveHit(next);
+  return next;
+}
+
+export function clearDismissed() {
+  for (const h of hits.values()) if (h.dismissed) {
+    hits.delete(h.token);
+    store.deleteHit(h.token);
+  }
+}
+
+/** Re-evaluate every token (called when settings change). */
+export function reevaluateAll() {
+  for (const a of tokens.keys()) dirty.add(a);
+  flush(true);
+}
+
+// ---- batching loop ----
+
+function flush(quiet = false) {
+  const now = Date.now();
+  const settings = getSettings();
+  const changed = [];
+  for (const a of dirty) {
+    const t = tokens.get(a);
+    if (!t) continue;
+    evaluateToken(t, settings, now, quiet || warming);
+    store.saveToken(t);
+    changed.push(publicToken(t));
+  }
+  dirty.clear();
+  if (changed.length) bus.emit('sse', { type: 'tokens', data: changed });
+}
+
+setInterval(() => flush(), 1000).unref();
+
+// Time-based signals (age windows) need periodic re-checks even without new data.
+setInterval(() => {
+  const cutoff = Date.now() - 3 * 3600_000;
+  for (const t of tokens.values()) if (t.createdAt >= cutoff || hits.has(t.address)) dirty.add(t.address);
+}, 30_000).unref();
+
+// Prune old tokens.
+setInterval(() => {
+  const cutoff = Date.now() - KEEP_MS;
+  for (const [a, t] of tokens) if (t.createdAt < cutoff && !hits.has(a)) tokens.delete(a);
+  store.prune(cutoff - 24 * 3600_000);
+}, 10 * 60_000).unref();
+
+export function snapshot() {
+  const list = [...tokens.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, SNAPSHOT_TOKENS);
+  // Make sure every pinned token is included even if it is older than the feed window.
+  const inList = new Set(list.map((t) => t.address));
+  for (const a of hits.keys()) if (!inList.has(a) && tokens.has(a)) list.push(tokens.get(a));
+  return {
+    tokens: list.map(publicToken),
+    warming,
+    events: store.recentEvents(80).filter((e) => e.type !== 'launch'),
+    status,
+    serverTime: Date.now(),
+  };
+}

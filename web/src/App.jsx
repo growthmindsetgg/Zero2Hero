@@ -1,0 +1,203 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLive } from './lib/api.js';
+import { useLocalHits, useLocalSettings } from './lib/local.js';
+import { chime, setSound } from './lib/sound.js';
+import { HitDeck } from './components/HitDeck.jsx';
+import { Feed } from './components/Feed.jsx';
+import { Toasts } from './components/Toasts.jsx';
+import { SettingsDrawer } from './components/SettingsDrawer.jsx';
+import { num } from './lib/format.js';
+
+let toastSeq = 0;
+
+function Crown() {
+  return (
+    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" className="crown">
+      <path d="M6 23 4.2 10.5l6.6 5L16 7l5.2 8.5 6.6-5L26 23Z" />
+      <rect x="6" y="24.6" width="20" height="2.8" rx="1.4" />
+    </svg>
+  );
+}
+
+function SourceStatus({ status, connected }) {
+  const entries = Object.entries(status);
+  const bad = entries.filter(([, s]) => !s.ok);
+  const chain = status.chain;
+  let label = 'Connecting';
+  let cls = 'warn';
+  if (connected) {
+    if (!entries.length) {
+      label = 'Live feed not started';
+      cls = 'warn';
+    } else if (bad.length) {
+      label = `${bad.map(([k]) => k).join(', ')} having trouble`;
+      cls = 'bad';
+    } else {
+      label = chain?.detail ? `Live, ${chain.detail}` : 'Live';
+      cls = 'ok';
+    }
+  }
+  return (
+    <span className={`live live-${cls}`} title={entries.map(([k, s]) => `${k}: ${s.ok ? 'ok' : 'error'}${s.detail ? ` (${s.detail})` : ''}`).join('\n') || 'No data sources reporting yet'}>
+      <span className="dot" aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
+function DiscoAmbient({ on }) {
+  if (!on) return null;
+  return (
+    <div className="ambient" aria-hidden="true">
+      <span className="spot s1" />
+      <span className="spot s2" />
+      <span className="spot s3" />
+      <span className="edge" />
+    </div>
+  );
+}
+
+export default function App() {
+  const [toasts, setToasts] = useState([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const { settings, save: saveSettings, reset: resetSettings } = useLocalSettings();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const tokensRef = useRef({});
+
+  const pushToast = useCallback((t) => {
+    setToasts((list) => [{ id: ++toastSeq, ...t }, ...list].slice(0, 4));
+  }, []);
+
+  // Graduated / migrated / DEX paid, from the server.
+  const onEvent = useCallback(
+    (ev) => {
+      if (ev.type === 'launch' || !settingsRef.current.alerts.popups[ev.type]) return;
+      const token = tokensRef.current[ev.token];
+      const detail = ev.type === 'migrated' && ev.dex ? `to ${ev.dex}` : ev.type === 'dex_paid' && ev.kind ? ev.kind : null;
+      pushToast({ variant: ev.type, address: ev.token, token, name: ev.name, symbol: ev.symbol, launchpad: ev.launchpad, detail, ttl: 14000 });
+      chime(ev.type);
+    },
+    [pushToast],
+  );
+
+  // A token cleared this visitor's filters, or climbed a tier.
+  const onHit = useCallback(
+    ({ kind, hit: h }) => {
+      const token = tokensRef.current[h.token];
+      const disco = h.tier === 4;
+      const variant = disco ? 'disco' : kind === 'hit_upgrade' ? 'hit_upgrade' : h.kind === 'smart' ? 'smart' : 'hit';
+      pushToast({ variant, address: h.token, token, pinned: true, detail: `Score ${h.score}`, ttl: disco ? 25000 : 14000 });
+      chime(disco ? 'disco' : h.tier >= 3 ? 'hot' : 'hit');
+    },
+    [pushToast],
+  );
+
+  const live = useLive(onEvent);
+  tokensRef.current = live.tokens;
+  const { hits, actions } = useLocalHits({ tokens: live.tokens, stateSeq: live.stateSeq, warming: live.warming, settings, clockSkew: live.clockSkew, onAlert: onHit });
+
+  useEffect(() => {
+    setSound(settings.alerts.sound);
+  }, [settings]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now() + live.clockSkew), 2000);
+    return () => clearInterval(id);
+  }, [live.clockSkew]);
+
+  // Popup for every new launch, if the user asked for it.
+  const lastOrder = useRef(null);
+  useEffect(() => {
+    if (!live.loaded) return;
+    if (lastOrder.current && settings.alerts.popups.launch && live.order[0] && live.order[0] !== lastOrder.current) {
+      const t = live.tokens[live.order[0]];
+      pushToast({ variant: 'launch', address: t.address, token: t, detail: 'New launch', ttl: 6000 });
+    }
+    lastOrder.current = live.order[0];
+  }, [live.order, live.loaded, settings, live.tokens, pushToast]);
+
+  const unacked = Object.values(hits).filter((h) => !h.acked && h.live && !h.dismissed && live.tokens[h.token]);
+  const disco = unacked.some((h) => h.tier === 4);
+
+  // Tab title flashes while something is waiting for you.
+  useEffect(() => {
+    if (!unacked.length) {
+      document.title = 'MonKing · Monad launch radar';
+      return;
+    }
+    let flip = false;
+    const tick = () => {
+      flip = !flip;
+      document.title = flip ? `(${unacked.length}) ${disco ? 'DISCO' : 'New hit'} · MonKing` : 'MonKing · Monad launch radar';
+    };
+    tick();
+    const id = setInterval(tick, 900);
+    return () => clearInterval(id);
+  }, [unacked.length, disco]);
+
+  const closeToast = useCallback((id) => setToasts((l) => l.filter((t) => t.id !== id)), []);
+
+  if (!live.loaded) {
+    return (
+      <div className="boot">
+        <Crown />
+        <p>{live.connected ? 'Loading' : 'Connecting to the live feed'}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`app ${disco ? 'is-disco' : ''}`}>
+      <DiscoAmbient on={disco} />
+      <header className="top">
+        <div className="brand">
+          <Crown />
+          <h1>MonKing</h1>
+          <span className="brand-sub">Monad launch radar</span>
+        </div>
+        <SourceStatus status={live.status} connected={live.connected} />
+        <div className="top-stats">
+          <span>
+            <b>{num(live.order.length)}</b> tokens tracked
+          </span>
+          <span>
+            <b>{unacked.length}</b> waiting for you
+          </span>
+        </div>
+        <div className="top-actions">
+          <button
+            type="button"
+            className={`btn btn-icon ${settings.alerts.sound ? '' : 'muted'}`}
+            aria-pressed={settings.alerts.sound}
+            title={settings.alerts.sound ? 'Sound on' : 'Sound off'}
+            onClick={() => saveSettings({ alerts: { ...settings.alerts, sound: !settings.alerts.sound } })}
+          >
+            {settings.alerts.sound ? 'Sound on' : 'Muted'}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => setSettingsOpen(true)}>
+            Filters
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <HitDeck hits={hits} actions={actions} tokens={live.tokens} now={now} launchpads={live.launchpads} settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
+        <Feed tokens={live.tokens} order={live.order} hits={hits} now={now} launchpads={live.launchpads} />
+      </main>
+
+      <Toasts toasts={toasts} launchpads={live.launchpads} onClose={closeToast} />
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        settings={settings}
+        onSave={saveSettings}
+        onReset={resetSettings}
+        launchpads={live.launchpads}
+        demo={live.demo}
+        demoStream={live.demoStream}
+      />
+    </div>
+  );
+}

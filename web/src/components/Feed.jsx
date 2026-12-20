@@ -1,0 +1,170 @@
+import { memo, useMemo, useState } from 'react';
+import { Avatar, CopyAddress, Links, PadBadge, Price, StatusPill } from './bits.jsx';
+import { age, num, usd } from '../lib/format.js';
+
+const TABS = [
+  { id: 'all', label: 'All launches', test: () => true },
+  { id: 'curve', label: 'On bonding curve', test: (t) => t.status === 'curve' },
+  { id: 'graduated', label: 'Graduated', test: (t) => !!t.graduatedAt || t.status === 'graduated' },
+  { id: 'migrated', label: 'Migrated', test: (t) => !!t.migratedAt || t.status === 'migrated' },
+  { id: 'paid', label: 'DEX paid', test: (t) => !!t.dexPaidAt },
+];
+
+const PAGE = 150;
+
+const Row = memo(function Row({ t, now, launchpads, pinned, fresh }) {
+  const b = t.txns?.h1?.buys ?? 0;
+  const s = t.txns?.h1?.sells ?? 0;
+  return (
+    <tr className={`${pinned ? 'is-pinned' : ''} ${fresh ? 'is-fresh' : ''}`}>
+      <td className="c-token">
+        <Avatar token={t} size={28} />
+        <span className="tok">
+          <span className="tok-name">
+            {t.name || 'Unnamed'} {t.sim && <span className="tag tag-demo">Demo</span>}
+          </span>
+          <span className="tok-sub">
+            <span className="sym">${t.symbol || '???'}</span>
+            <CopyAddress address={t.address} />
+          </span>
+        </span>
+      </td>
+      <td>
+        <PadBadge id={t.launchpad} launchpads={launchpads} />
+      </td>
+      <td>
+        <StatusPill token={t} />
+        {t.dexPaidAt && <span className="tag tag-paid">Paid</span>}
+      </td>
+      <td className="n">
+        <Price value={t.priceUsd} />
+      </td>
+      <td className="n strong">{usd(t.mcapUsd)}</td>
+      <td className="n">{usd(t.vol?.m5)}</td>
+      <td className="n">{usd(t.vol?.h1)}</td>
+      <td className="n">
+        {num(t.holders)}
+        {t.holders10m > 0 && <small className="up"> +{t.holders10m}</small>}
+      </td>
+      <td className="n bs">
+        {b + s > 0 ? (
+          <>
+            <span className="up">{b}</span>/<span className="down">{s}</span>
+          </>
+        ) : (
+          '–'
+        )}
+      </td>
+      <td className="n age">{age(t.createdAt, now)}</td>
+      <td>
+        <Links token={t} launchpads={launchpads} />
+      </td>
+    </tr>
+  );
+});
+
+export function Feed({ tokens, order, hits, now, launchpads }) {
+  const [tab, setTab] = useState('all');
+  const [pad, setPad] = useState('');
+  const [q, setQ] = useState('');
+  const [limit, setLimit] = useState(PAGE);
+  const [showRepeats, setShowRepeats] = useState(false);
+
+  const counts = useMemo(() => {
+    const c = {};
+    for (const T of TABS) c[T.id] = 0;
+    for (const a of order) {
+      const t = tokens[a];
+      if (!t) continue;
+      for (const T of TABS) if (T.test(t)) c[T.id]++;
+    }
+    return c;
+  }, [tokens, order]);
+
+  const rows = useMemo(() => {
+    const T = TABS.find((x) => x.id === tab);
+    const needle = q.trim().toLowerCase();
+    const out = [];
+    for (const a of order) {
+      const t = tokens[a];
+      if (!t || !T.test(t)) continue;
+      if (pad && t.launchpad !== pad) continue;
+      if (t.repeat && !showRepeats) continue;
+      if (needle && !(t.name?.toLowerCase().includes(needle) || t.symbol?.toLowerCase().includes(needle) || t.address.includes(needle))) continue;
+      out.push(t);
+    }
+    if (tab === 'graduated') out.sort((x, y) => (y.graduatedAt ?? 0) - (x.graduatedAt ?? 0));
+    if (tab === 'migrated') out.sort((x, y) => (y.migratedAt ?? 0) - (x.migratedAt ?? 0));
+    if (tab === 'paid') out.sort((x, y) => (y.dexPaidAt ?? 0) - (x.dexPaidAt ?? 0));
+    return out;
+  }, [tokens, order, tab, pad, q, showRepeats]);
+  const repeats = useMemo(() => order.reduce((n, a) => n + (tokens[a]?.repeat ? 1 : 0), 0), [tokens, order]);
+
+  const padIds = Object.keys(launchpads);
+
+  return (
+    <section className="feed" aria-labelledby="feed-title">
+      <h2 id="feed-title" className="sr-only">
+        All deployments
+      </h2>
+      <div className="feed-bar">
+        <div className="tabs" role="tablist">
+          {TABS.map((T) => (
+            <button key={T.id} role="tab" type="button" aria-selected={tab === T.id} className={tab === T.id ? 'on' : ''} onClick={() => setTab(T.id)}>
+              {T.label} <span className="count">{num(counts[T.id])}</span>
+            </button>
+          ))}
+        </div>
+        <div className="feed-tools">
+          {padIds.length > 1 && (
+            <select value={pad} onChange={(e) => setPad(e.target.value)} aria-label="Launchpad">
+              <option value="">Every launchpad</option>
+              {padIds.map((id) => (
+                <option key={id} value={id}>
+                  {launchpads[id].name}
+                </option>
+              ))}
+            </select>
+          )}
+          {repeats > 0 && (
+            <label className="repeat-toggle" title="Tokens a contract has minted 3 or more times with the same symbol">
+              <input type="checkbox" checked={showRepeats} onChange={(e) => setShowRepeats(e.target.checked)} /> Show {repeats} copy-paste
+            </label>
+          )}
+          <input type="search" placeholder="Name, symbol or address" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tokens" />
+        </div>
+      </div>
+
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>Launchpad</th>
+              <th>Stage</th>
+              <th className="n">Price</th>
+              <th className="n">Market cap</th>
+              <th className="n">Vol 5m</th>
+              <th className="n">Vol 1h</th>
+              <th className="n">Holders</th>
+              <th className="n">Buys/sells 1h</th>
+              <th className="n">Age</th>
+              <th>Open</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(0, limit).map((t) => (
+              <Row key={t.address} t={t} now={now} launchpads={launchpads} pinned={!!hits[t.address] && !hits[t.address].dismissed} fresh={now - t.createdAt < 20_000} />
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <p className="feed-empty">{order.length ? 'No tokens match this view.' : 'Waiting for the first launch. New tokens appear here the moment they are deployed.'}</p>}
+        {rows.length > limit && (
+          <button type="button" className="btn btn-ghost more" onClick={() => setLimit((l) => l + PAGE)}>
+            Show {Math.min(PAGE, rows.length - limit)} more of {rows.length - limit}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -7,10 +7,14 @@ const TITLE = {
   migrated: 'Migrated to a DEX',
   dex_paid: 'DexScreener paid',
   hit: 'Cleared your filters',
-  hit_upgrade: 'Climbed a tier',
+  hit_upgrade: 'Levelled up a tier',
   smart: 'Zero2Hero pick',
-  s_tier: 'S tier hit!',
+  s_tier: 'S tier hit! Hero rank',
 };
+
+// Sparks thrown out when a toast lands. A plain launch toast stays quiet; S tier gets the biggest burst.
+const SPARKS = { launch: 0, s_tier: 14 };
+const sparkCount = (variant) => SPARKS[variant] ?? 8;
 
 // `onClose(id)` must be stable (useCallback): the close timer restarts whenever it changes.
 function Toast({ toast, launchpads, onClose, onView }) {
@@ -21,11 +25,24 @@ function Toast({ toast, launchpads, onClose, onView }) {
   }, [id, ttl, onClose]);
   const t = toast.token;
   const l = t ? links(t, launchpads) : null;
+  const sparks = sparkCount(toast.variant);
   return (
     <li className={`toast toast-${toast.variant}`} role="status">
-      <span className="toast-glow" aria-hidden="true" />
-      {t && <Avatar token={t} size={36} />}
-      <div className="toast-body">
+      {sparks > 0 && (
+        <span className="toast-burst" aria-hidden="true">
+          <span className="burst-ring" />
+          {Array.from({ length: sparks }, (_, i) => (
+            <i key={i} style={{ '--a': `${(360 / sparks) * i + (i % 2) * 9}deg`, '--d': `${(i % 3) * 60}ms` }} />
+          ))}
+        </span>
+      )}
+      <div className="toast-card">
+        <span className="toast-disco" aria-hidden="true" />
+        <div className="toast-inner">
+          <span className="toast-glow" aria-hidden="true" />
+          <span className="toast-shine" aria-hidden="true" />
+          {t && <Avatar token={t} size={36} />}
+          <div className="toast-body">
         <p className="toast-title">{TITLE[toast.variant] ?? toast.variant}</p>
         <p className="toast-token">
           <strong>{t?.name ?? toast.name ?? 'Token'}</strong> <span className="sym">${t?.symbol ?? toast.symbol}</span>
@@ -53,10 +70,12 @@ function Toast({ toast, launchpads, onClose, onView }) {
             </a>
           )}
         </p>
+          </div>
+        </div>
+        <button type="button" className="toast-x" onClick={() => onClose(id)} aria-label="Close notification">
+          ×
+        </button>
       </div>
-      <button type="button" className="toast-x" onClick={() => onClose(id)} aria-label="Close notification">
-        ×
-      </button>
     </li>
   );
 }

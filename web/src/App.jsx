@@ -41,7 +41,7 @@ function SourceStatus({ status, connected }) {
   );
 }
 
-/** Gold page-edge glow while an S-tier hit is waiting to be seen. */
+/** Neon page-edge glow while an S-tier hit is waiting to be seen. */
 function STierAmbient({ on }) {
   if (!on) return null;
   return (
@@ -145,8 +145,13 @@ export default function App() {
   if (!live.loaded) {
     return (
       <div className="boot" role="status">
-        <Mark size={64} className="boot-mark" />
-        <p className="boot-name">Zero2Hero</p>
+        <span className="boot-halo" aria-hidden="true">
+          <Mark size={88} className="boot-mark" animated />
+        </span>
+        <p className="boot-name">
+          Zero<span className="wm-2">2</span>
+          <span className="wm-hero">Hero</span>
+        </p>
         <p className="boot-msg">{live.connected ? 'Loading the latest Monad launches' : 'Connecting to the live feed'}</p>
       </div>
     );

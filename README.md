@@ -145,6 +145,8 @@ server/
   sources/        live Monad data sources
 web/src/          React UI; lib/local.js keeps each visitor's filters and hits in their browser
 scripts/public.mjs  puts the site on the internet through a Cloudflare tunnel
+scripts/make-icons.mjs  renders favicon.ico (16/32/48 px) and apple-touch-icon.png from web/public/favicon.svg
+                    (needs `npm install --no-save sharp` first; sharp is not a dependency of the site)
 ```
 
 ## Testing alerts

@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { Mark } from './Logo.jsx';
 
-// Full-screen S-tier celebration: a spinning, mirror-gold 3D "S" on a glossy medallion, orbiting coloured
-// lights, a spinning gold ring and falling gold confetti, over CSS light rays. three.js is loaded only
+// Full-screen S-tier celebration: a spinning, mirror-gold 3D "S" on a glossy deep-purple medallion with a
+// purple metal rim, cyan and pink rings, orbiting purple / cyan / pink / gold lights and falling confetti in the
+// same colours, over CSS light rays. three.js is loaded only
 // when the first S hit lands, so the normal page stays light.
 
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -47,7 +48,10 @@ async function start(canvas, { onDone }) {
   camera.position.set(0, 0, 6.6);
 
   const gold = new THREE.MeshPhysicalMaterial({ color: 0xffc23d, metalness: 1, roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x3a2200, emissiveIntensity: 0.25 });
-  const darkGloss = new THREE.MeshPhysicalMaterial({ color: 0x0f1a3d, metalness: 0.4, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.04 });
+  const darkGloss = new THREE.MeshPhysicalMaterial({ color: 0x200052, metalness: 0.4, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.04 });
+  const purple = new THREE.MeshPhysicalMaterial({ color: 0x6e54ff, metalness: 1, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x2a1080, emissiveIntensity: 0.35 });
+  const cyan = new THREE.MeshPhysicalMaterial({ color: 0x85e6ff, metalness: 1, roughness: 0.16, clearcoat: 1, emissive: 0x0f5a70, emissiveIntensity: 0.5 });
+  const pink = new THREE.MeshPhysicalMaterial({ color: 0xff8ee4, metalness: 1, roughness: 0.16, clearcoat: 1, emissive: 0x6a1050, emissiveIntensity: 0.5 });
 
   const hero = new THREE.Group();
   scene.add(hero);
@@ -70,18 +74,18 @@ async function start(canvas, { onDone }) {
   medal.rotation.x = Math.PI / 2;
   medal.rotation.y = Math.PI / 6;
   hero.add(medal);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.11, 24, 6), gold);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.11, 24, 6), purple);
   rim.rotation.z = Math.PI / 6 + Math.PI / 2;
   hero.add(rim);
 
   // big spinning ring around everything
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.05, 16, 160), gold);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.05, 16, 160), cyan);
   scene.add(ring);
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.025, 12, 160), gold);
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.025, 12, 160), pink);
   scene.add(ring2);
 
   // coloured orbiting lights make the gold flash
-  const lights = [0xffc233, 0x5b9bff, 0xffffff, 0xff7a45].map((c) => {
+  const lights = [0xffae45, 0x6e54ff, 0x85e6ff, 0xff8ee4].map((c) => {
     const l = new THREE.PointLight(c, 30, 12, 1.6);
     scene.add(l);
     return l;
@@ -95,7 +99,7 @@ async function start(canvas, { onDone }) {
     new THREE.MeshStandardMaterial({ metalness: 0.9, roughness: 0.25, side: THREE.DoubleSide }),
     COUNT,
   );
-  const palette = [0xffc233, 0xffe08a, 0xff7a45, 0x5b9bff, 0xffffff, 0x2ec4b6].map((c) => new THREE.Color(c));
+  const palette = [0x6e54ff, 0x85e6ff, 0xff8ee4, 0xffae45, 0xddd7fe, 0xffffff].map((c) => new THREE.Color(c));
   const bits = Array.from({ length: COUNT }, (_, i) => {
     confetti.setColorAt(i, palette[i % palette.length]);
     return {
@@ -236,7 +240,7 @@ export function STierCelebration({ show, onClose }) {
         <p className="stier-name">
           {t?.name ?? 'Token'} <span>${t?.symbol ?? '???'}</span>
         </p>
-        <p className="stier-score">Score {show.score} of 100</p>
+        <p className="stier-score">Score {show.score} of 100 · Zero to Hero</p>
         <p className="stier-hint">Click anywhere or press Esc to close</p>
       </div>
     </div>

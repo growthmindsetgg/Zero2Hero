@@ -1,5 +1,5 @@
-import { memo, useMemo, useState } from 'react';
-import { Age, Avatar, CopyAddress, Links, PadBadge, StatusPill } from './bits.jsx';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Age, Avatar, CopyAddress, Links, PadBadge, RANKS, RankEmblem, StatusPill } from './bits.jsx';
 import { ScoreBar } from './ScoreBar.jsx';
 import { multiple, num, usd } from '../lib/format.js';
 import { S_TIER, tierLetter } from '../../../shared/filters.js';
@@ -7,7 +7,19 @@ import { S_TIER, tierLetter } from '../../../shared/filters.js';
 const WINDOW = { m5: '5m', h1: '1h', h24: '24h' };
 const KIND = { filter: 'Your filters', smart: 'Zero2Hero pick', both: 'Filters + Zero2Hero pick' };
 
+const LEAVE_MS = 240; // Dismiss: the row folds away before it is removed
+
 const HitRow = memo(function HitRow({ hit, token, launchpads, settings, actions }) {
+  const [leaving, setLeaving] = useState(false);
+  const leaveTimer = useRef(null);
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+  const dismiss = () => {
+    if (leaving) return;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (still) return actions.dismiss(hit.token);
+    setLeaving(true);
+    leaveTimer.current = setTimeout(() => actions.dismiss(hit.token), LEAVE_MS);
+  };
   const vw = settings.filters.volume.window;
   const blinking = !hit.acked && hit.live;
   const part = (k) => hit.reasons?.parts?.find((p) => p.key === k);
@@ -16,7 +28,7 @@ const HitRow = memo(function HitRow({ hit, token, launchpads, settings, actions 
     return p && p.multiple >= 1 ? <em className="mult">{multiple(p.multiple)}</em> : null;
   };
   const letter = tierLetter(hit.tier);
-  const cls = ['hit', `tier-${hit.tier}`, blinking ? 'blink' : 'calm', hit.live ? '' : 'stale', hit.kind === 'smart' ? 'is-smart' : ''].join(' ');
+  const cls = ['hit', `tier-${hit.tier}`, blinking ? 'blink' : 'calm', hit.live ? '' : 'stale', hit.kind === 'smart' ? 'is-smart' : '', leaving ? 'is-leaving' : ''].join(' ');
 
   return (
     <li className={cls} id={`hit-${hit.token}`} data-token={hit.token}>
@@ -26,8 +38,11 @@ const HitRow = memo(function HitRow({ hit, token, launchpads, settings, actions 
       <div className="hit-body">
         <span className="fx-flash" aria-hidden="true" />
         <span className="fx-beam" aria-hidden="true" />
-        <span className={`tier-badge tb-${letter}`} title={`${letter} tier, score ${hit.score}`} aria-label={`${letter} tier`}>
-          {letter}
+        <span className="tier-plate">
+          <RankEmblem letter={letter} label={`${letter} tier (${RANKS[letter]}), score ${hit.score}`} />
+          <span className="rank-name" aria-hidden="true">
+            {RANKS[letter]}
+          </span>
         </span>
         <div className="hit-content">
         <div className="hit-main">
@@ -81,9 +96,9 @@ const HitRow = memo(function HitRow({ hit, token, launchpads, settings, actions 
                 Seen
               </button>
             ) : (
-              <span className="seen-note">{hit.live ? 'Seen' : 'No longer matching'}</span>
+              <span className={`seen-note ${hit.live ? 'is-seen' : ''}`}>{hit.live ? 'Seen' : 'No longer matching'}</span>
             )}
-            <button type="button" className="btn btn-ghost" onClick={() => actions.dismiss(hit.token)} title="Remove from the pinned list">
+            <button type="button" className="btn btn-ghost" onClick={dismiss} title="Remove from the pinned list">
               Dismiss
             </button>
             <Links token={token} launchpads={launchpads} />
@@ -174,16 +189,19 @@ export function HitDeck({ hits, actions, tokens, launchpads, settings, onOpenSet
       {list.length === 0 ? (
         <div className="deck-empty">
           <div className="empty-ladder" aria-hidden="true">
+            <span className="journey-end">Zero</span>
             {['D', 'C', 'B', 'A', 'S'].map((l) => (
-              <span key={l} className={`tier-badge tb-${l}`}>
-                {l}
+              <span key={l} className="ladder-step">
+                <RankEmblem letter={l} />
+                <span className="ladder-rank">{RANKS[l]}</span>
               </span>
             ))}
+            <span className="journey-end journey-hero">Hero</span>
           </div>
           <div>
-            <p className="empty-title">Nothing on your radar yet</p>
+            <p className="empty-title">No contenders on your radar yet</p>
             <p className="empty-text">
-              When a new launch clears your filters it pins here, ranked from D to S, and flashes until you mark it seen. An S tier hit sounds the siren.
+              When a new launch clears your filters it pins here and climbs the ranks from D (Rookie) to S (Hero) as it beats them, flashing until you mark it seen. An S tier hit sounds the siren.
             </p>
           </div>
           <button type="button" className="btn btn-ghost" onClick={onOpenSettings}>

@@ -55,6 +55,7 @@ const q = {
     ON CONFLICT(token) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`),
   allHits: db.prepare(`SELECT data FROM hits`),
   deleteHit: db.prepare(`DELETE FROM hits WHERE token = ?`),
+  deleteToken: db.prepare(`DELETE FROM tokens WHERE address = ?`),
   getKv: db.prepare(`SELECT value FROM kv WHERE key = ?`),
   setKv: db.prepare(`INSERT INTO kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`),
   // tokens still pinned are kept (engine.prune drops their hit first, once it has gone stale)
@@ -87,6 +88,9 @@ export const store = {
   },
   loadHits() {
     return q.allHits.all().map((r) => JSON.parse(r.data));
+  },
+  deleteToken(address) {
+    q.deleteToken.run(address);
   },
   deleteHit(token) {
     q.deleteHit.run(token);

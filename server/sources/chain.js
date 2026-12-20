@@ -4,7 +4,7 @@
 //   2. chain-wide ERC-20 mints from the zero address, to catch brand-new tokens from any launcher
 //   3. Transfer logs of tracked tokens, for exact holder counts
 // On boot it backfills history silently (no popups), then follows the chain head.
-import { decodeEventLog, encodeFunctionData, decodeFunctionResult } from 'viem';
+import { decodeEventLog, encodeFunctionData, decodeFunctionResult, hexToString } from 'viem';
 import { rpc, hex, blockNumber, blockTimestamp, getLogs, HEAD_RANGE } from './rpc.js';
 import { HolderTracker, findCreationBlock } from './holders.js';
 import { ABI, TOPIC, ERC20, NADFUN, D674, D674_CURVE, UNIV4_POOL_MANAGER, FACTORIES, LAUNCHERS, QUOTES, WMON, USDC, USDT0, BLOCKS_PER_HOUR, ZERO } from './monad.js';
@@ -84,10 +84,47 @@ const soft = (p) => p.catch((e) => {
   if (e.transient) throw e;
   return null;
 });
+/**
+ * name() or symbol() as text. Most tokens return a string; some older-style contracts return a fixed
+ * bytes32 instead, which the string decoder rejects. Read the raw answer and decode either form.
+ */
+async function textCall(to, functionName) {
+  const data = encodeFunctionData({ abi: ERC20, functionName });
+  const res = await rpc('eth_call', [{ to, data }, 'latest'], { tries: 2 });
+  if (!res || res === '0x') throw new Error(`${functionName}() not implemented`);
+  try {
+    return decodeFunctionResult({ abi: ERC20, functionName, data: res });
+  } catch {
+    if (res.length !== 66) throw new Error(`${functionName}() returned an unreadable value`);
+    return hexToString(res, { size: 32 }).replace(/\u0000+$/, '');
+  }
+}
 async function erc20Meta(addr) {
-  const [decimals, symbol, name, supply] = await Promise.all([soft(call(addr, 'decimals')), soft(call(addr, 'symbol')), soft(call(addr, 'name')), soft(call(addr, 'totalSupply'))]);
+  const [decimals, symbol, name, supply] = await Promise.all([soft(call(addr, 'decimals')), soft(textCall(addr, 'symbol')), soft(textCall(addr, 'name')), soft(call(addr, 'totalSupply'))]);
   if (decimals === null || symbol === null) return null;
-  return { decimals: Number(decimals), symbol: clean(symbol, 24), name: clean(name ?? symbol, 48), supply };
+  return { decimals: Number(decimals), symbol: clean(symbol, 24), name: clean(name || symbol, 48), supply };
+}
+
+// ---------- name repair ----------
+// A token can be recorded before its name is known (the node timed out, or a source only had its address).
+// Every minute, read name() and symbol() on-chain for a few tokens still missing them, newest first, giving
+// up on a token after several tries (it may not be a standard ERC-20).
+const nameTries = new Map(); // address -> attempts
+const NAME_MAX_TRIES = 8;
+async function repairNames(limit = 15) {
+  const todo = allTokens()
+    .filter((t) => !t.sim && (!t.name || !t.symbol) && (nameTries.get(t.address) ?? 0) < NAME_MAX_TRIES)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, limit);
+  for (const t of todo) {
+    nameTries.set(t.address, (nameTries.get(t.address) ?? 0) + 1);
+    const meta = await erc20Meta(t.address).catch(() => null);
+    if (meta) {
+      upsertToken({ address: t.address, name: meta.name, symbol: meta.symbol, decimals: t.decimals ?? meta.decimals });
+      nameTries.delete(t.address);
+    }
+  }
+  for (const a of nameTries.keys()) if (!getToken(a)) nameTries.delete(a);
 }
 
 // ---------- launcher attribution ----------
@@ -702,6 +739,7 @@ async function backfill() {
   for (const a of tracker.tokens.keys()) if (tracker.isLive(a)) upsertToken({ address: a, holders: tracker.count(a), topHolderShare: tracker.topShare(a) });
   markSpam();
   setWarming(false);
+  repairNames(60).catch((e) => console.warn("[chain] name repair:", e.message));
 }
 
 async function tick() {
@@ -795,6 +833,7 @@ export async function startChain() {
 
   setInterval(prune, 10 * 60_000).unref();
   setInterval(markSpam, 30_000).unref();
+  setInterval(() => repairNames().catch((e) => console.warn('[chain] name repair:', e.message)), 60_000).unref();
   setInterval(() => reanchor(cursor).catch(() => {}), 60_000).unref();
   // Repaint curve windows (volumes decay as time passes) every 30 s.
   setInterval(() => {

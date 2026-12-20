@@ -1,8 +1,8 @@
 {
-  "name": "monking",
+  "name": "zero2hero",
   "version": "0.1.0",
   "private": true,
-  "description": "MonKing — live radar for new token launches on Monad, with filter alerts.",
+  "description": "Zero2Hero — live radar for new token launches on Monad, with filter alerts.",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -17,6 +17,7 @@
     "node": ">=22.5"
   },
   "dependencies": {
+    "three": "^0.187.0",
     "viem": "^2.58.10"
   },
   "devDependencies": {

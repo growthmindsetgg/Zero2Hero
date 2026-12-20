@@ -96,7 +96,7 @@ export function holderGain(token, windowMin, now = Date.now()) {
   return base === null ? 0 : Math.max(0, token.holders - base);
 }
 
-/** MonKing logic: situational signals. Returns the list of signals that fired, each with a reason. */
+/** Zero2Hero logic: situational signals. Returns the list of signals that fired, each with a reason. */
 export function smartSignals(token, settings, now = Date.now()) {
   const sm = settings.smart;
   if (!sm.enabled) return [];
@@ -150,10 +150,18 @@ export function evaluate(token, settings, now = Date.now()) {
   return { hit: kind !== null, kind, score, parts, checks: filter.checks, signals };
 }
 
-/** Animation tier from score, used by the UI. */
-export function tierFor(score, discoAt = 90) {
-  if (score >= discoAt) return 4; // disco
-  if (score >= 66) return 3;
-  if (score >= 33) return 2;
+/**
+ * Tier from score: 1 = D, 2 = C, 3 = B, 4 = A, 5 = S.
+ * S starts at `sAt` (settings.alerts.discoAt, default 90); A from 75, B from 55, C from 35, D below.
+ */
+export const TIER_BANDS = { A: 75, B: 55, C: 35 };
+export const TIER_LETTERS = ['', 'D', 'C', 'B', 'A', 'S'];
+export const S_TIER = 5;
+export function tierFor(score, sAt = 90) {
+  if (score >= sAt) return 5; // S
+  if (score >= TIER_BANDS.A) return 4;
+  if (score >= TIER_BANDS.B) return 3;
+  if (score >= TIER_BANDS.C) return 2;
   return 1;
 }
+export const tierLetter = (tier) => TIER_LETTERS[tier] ?? 'D';

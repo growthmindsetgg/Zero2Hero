@@ -1,4 +1,5 @@
 import { multiple } from '../lib/format.js';
+import { TIER_BANDS } from '../../../shared/filters.js';
 
 const NAMES = { mcap: 'market cap', volume: 'volume', holders: 'holders', liquidity: 'liquidity' };
 
@@ -12,7 +13,7 @@ export function scoreSummary(hit) {
     .join(', ');
 }
 
-/** 0-100 bar under a pinned row. Ticks mark where the blink tiers change. */
+/** 0-100 bar under a pinned row. Ticks mark where the C / B / A / S tiers start. */
 export function ScoreBar({ hit, discoAt }) {
   const score = Math.max(0, Math.min(100, hit.score));
   return (
@@ -21,9 +22,9 @@ export function ScoreBar({ hit, discoAt }) {
         <div className="score-fill" style={{ '--s': Math.max(score, 1.5) / 100 }}>
           <span className="score-shine" />
         </div>
-        <span className="score-tick" style={{ left: '33%' }} />
-        <span className="score-tick" style={{ left: '66%' }} />
-        <span className="score-tick disco-tick" style={{ left: `${discoAt}%` }} />
+        {[['C', TIER_BANDS.C], ['B', TIER_BANDS.B], ['A', TIER_BANDS.A], ['S', discoAt]].map(([l, at]) => (
+          <span key={l} className={`score-tick ${l === 'S' ? 'disco-tick' : ''}`} style={{ left: `${at}%` }} title={`${l} tier from ${at}`} />
+        ))}
       </div>
       <div className="score-meta">
         <b className="score-num">{score}</b>

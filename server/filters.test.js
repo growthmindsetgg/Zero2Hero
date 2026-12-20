@@ -70,10 +70,15 @@ test('smart pick needs minSignals signals', () => {
 });
 
 test('tiers', () => {
-  assert.equal(tierFor(0), 1);
-  assert.equal(tierFor(40), 2);
-  assert.equal(tierFor(70), 3);
-  assert.equal(tierFor(95), 4);
+  assert.equal(tierFor(0), 1); // D
+  assert.equal(tierFor(34), 1);
+  assert.equal(tierFor(35), 2); // C
+  assert.equal(tierFor(55), 3); // B
+  assert.equal(tierFor(74), 3);
+  assert.equal(tierFor(75), 4); // A
+  assert.equal(tierFor(89), 4);
+  assert.equal(tierFor(90), 5); // S
+  assert.equal(tierFor(80, 80), 5); // S threshold follows settings
 });
 
 test('dust pool cannot hit; a curve token needs its own raised minimum, not the pool one', () => {
@@ -84,7 +89,7 @@ test('dust pool cannot hit; a curve token needs its own raised minimum, not the 
   assert.equal(evaluate({ ...t, status: 'curve', liquidityUsd: 600 }, S, now).hit, true); // $1,500 pool rule doesn't apply
 });
 
-test('bot churn on an empty curve: no filter hit and no MonKing pick', () => {
+test('bot churn on an empty curve: no filter hit and no Zero2Hero pick', () => {
   // big volume, lots of buys, but only $11 raised (seen live on Monad, Dec 2026)
   const churn = { ...base, liquidityUsd: 11, mcapUsd: 40000, holders: 150, vol: { m5: 3000, h1: 12000 }, txns: { h1: { buys: 50, sells: 10 } } };
   assert.ok(smartSignals(churn, S, now).length >= 2); // the signals themselves still fire

@@ -1,6 +1,6 @@
 // Pinned-hit rules, shared by the server (its own settings, for the Telegram bot later) and each browser
 // (the visitor's own filters). Pure: no I/O.
-import { evaluate, tierFor } from './filters.js';
+import { evaluate, tierFor, S_TIER } from './filters.js';
 
 /**
  * Re-check one token and return its next hit record.
@@ -23,7 +23,7 @@ export function nextHit(prev, token, settings, now = Date.now()) {
     let alert = null;
     if (prev.dismissed) {
       // A dismissed token comes back only if it gets much stronger.
-      if (r.score >= (prev.dismissedScore ?? 0) + 25 || (tier === 4 && (prev.dismissedTier ?? 0) < 4)) {
+      if (r.score >= (prev.dismissedScore ?? 0) + 25 || (tier === S_TIER && (prev.dismissedTier ?? 0) < S_TIER)) {
         h.dismissed = false;
         h.acked = false;
         alert = 'hit_upgrade';

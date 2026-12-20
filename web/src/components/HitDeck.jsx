@@ -2,8 +2,9 @@ import { memo, useMemo, useState } from 'react';
 import { Avatar, CopyAddress, Links, PadBadge, StatusPill } from './bits.jsx';
 import { ScoreBar } from './ScoreBar.jsx';
 import { age, multiple, num, usd } from '../lib/format.js';
+import { S_TIER, tierLetter } from '../../../shared/filters.js';
 
-const KIND = { filter: 'Your filters', smart: 'MonKing pick', both: 'Filters + MonKing pick' };
+const KIND = { filter: 'Your filters', smart: 'Zero2Hero pick', both: 'Filters + Zero2Hero pick' };
 
 const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, actions }) {
   const vw = settings.filters.volume.window;
@@ -24,6 +25,9 @@ const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, act
         <span className="fx-flash" aria-hidden="true" />
         <span className="fx-beam" aria-hidden="true" />
         <div className="hit-main">
+          <span className={`tier-badge tb-${tierLetter(hit.tier)}`} title={`${tierLetter(hit.tier)} tier`} aria-label={`${tierLetter(hit.tier)} tier`}>
+            {tierLetter(hit.tier)}
+          </span>
           <Avatar token={token} size={40} />
           <div className="hit-id">
             <div className="hit-name">
@@ -82,7 +86,7 @@ const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, act
         </div>
 
         {hit.reasons?.signals?.length > 0 && (
-          <ul className="signals" aria-label="MonKing logic signals">
+          <ul className="signals" aria-label="Zero2Hero logic signals">
             {hit.reasons.signals.map((s) => (
               <li key={s.key} title={s.reason}>
                 <b>{s.label}</b> {s.reason}
@@ -108,7 +112,7 @@ export function HitDeck({ hits, actions, tokens, now, launchpads, settings, onOp
       .sort((a, b) => Number(b.live) - Number(a.live) || b.tier - a.tier || b.firstHitAt - a.firstHitAt);
   }, [hits, tokens]); // eslint-disable-line react-hooks/exhaustive-deps
   const unacked = list.filter((h) => !h.acked && h.live);
-  const disco = unacked.some((h) => h.tier === 4);
+  const disco = unacked.some((h) => h.tier === S_TIER);
   const f = settings.filters;
 
   const summary = [
@@ -126,7 +130,7 @@ export function HitDeck({ hits, actions, tokens, now, launchpads, settings, onOp
         </h2>
         <p className="deck-filters">
           {summary.length ? summary.join(f.match === 'all' ? ', and ' : ', or ') : 'No filters enabled'}
-          {settings.smart.enabled && <>, plus MonKing picks</>}
+          {settings.smart.enabled && <>, plus Zero2Hero picks</>}
           <button type="button" className="link" onClick={onOpenSettings}>
             Edit filters
           </button>

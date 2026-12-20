@@ -7,9 +7,9 @@ const TITLE = {
   migrated: 'Migrated to a DEX',
   dex_paid: 'DexScreener paid',
   hit: 'Cleared your filters',
-  hit_upgrade: 'Climbed to a hotter tier',
-  smart: 'MonKing pick',
-  disco: 'Way past your filters',
+  hit_upgrade: 'Climbed a tier',
+  smart: 'Zero2Hero pick',
+  disco: 'S tier hit!',
 };
 
 function Toast({ toast, launchpads, onClose, onView }) {

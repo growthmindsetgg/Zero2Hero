@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS = {
   alerts: {
     sound: true,
     popups: { graduated: true, migrated: true, dex_paid: true, launch: false },
-    discoAt: 90, // score at which the row goes full disco
+    discoAt: 90, // score at which a token becomes S tier (siren, music, 3D celebration)
   },
 };
 

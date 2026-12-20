@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLive } from './lib/api.js';
 import { useLocalHits, useLocalSettings } from './lib/local.js';
-import { chime, setSound } from './lib/sound.js';
+import { chime, setSound, playSTier, stopShow } from './lib/sound.js';
+import { STierCelebration } from './components/STierCelebration.jsx';
+import { S_TIER, tierLetter } from '../../shared/filters.js';
 import { HitDeck } from './components/HitDeck.jsx';
 import { Feed } from './components/Feed.jsx';
 import { Toasts } from './components/Toasts.jsx';
@@ -60,6 +62,7 @@ function DiscoAmbient({ on }) {
 export default function App() {
   const [toasts, setToasts] = useState([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [celebration, setCelebration] = useState(null);
   const [now, setNow] = useState(Date.now());
   const { settings, save: saveSettings, reset: resetSettings } = useLocalSettings();
   const settingsRef = useRef(settings);
@@ -86,10 +89,16 @@ export default function App() {
   const onHit = useCallback(
     ({ kind, hit: h }) => {
       const token = tokensRef.current[h.token];
-      const disco = h.tier === 4;
-      const variant = disco ? 'disco' : kind === 'hit_upgrade' ? 'hit_upgrade' : h.kind === 'smart' ? 'smart' : 'hit';
-      pushToast({ variant, address: h.token, token, pinned: true, detail: `Score ${h.score}`, ttl: disco ? 25000 : 14000 });
-      chime(disco ? 'disco' : h.tier >= 3 ? 'hot' : 'hit');
+      const sTier = h.tier === S_TIER;
+      const variant = sTier ? 'disco' : kind === 'hit_upgrade' ? 'hit_upgrade' : h.kind === 'smart' ? 'smart' : 'hit';
+      pushToast({ variant, address: h.token, token, pinned: true, detail: `${tierLetter(h.tier)} tier, score ${h.score}`, ttl: sTier ? 25000 : 14000 });
+      if (sTier) {
+        // S tier: loud siren, hype music and the full-screen 3D celebration
+        const seconds = playSTier();
+        setCelebration({ token, score: h.score, seconds, at: Date.now() });
+      } else {
+        chime(h.tier === 4 ? 'hot' : 'hit');
+      }
     },
     [pushToast],
   );
@@ -119,18 +128,18 @@ export default function App() {
   }, [live.order, live.loaded, settings, live.tokens, pushToast]);
 
   const unacked = Object.values(hits).filter((h) => !h.acked && h.live && !h.dismissed && live.tokens[h.token]);
-  const disco = unacked.some((h) => h.tier === 4);
+  const disco = unacked.some((h) => h.tier === S_TIER);
 
   // Tab title flashes while something is waiting for you.
   useEffect(() => {
     if (!unacked.length) {
-      document.title = 'MonKing · Monad launch radar';
+      document.title = 'Zero2Hero · Monad launch radar';
       return;
     }
     let flip = false;
     const tick = () => {
       flip = !flip;
-      document.title = flip ? `(${unacked.length}) ${disco ? 'DISCO' : 'New hit'} · MonKing` : 'MonKing · Monad launch radar';
+      document.title = flip ? `(${unacked.length}) ${disco ? 'S TIER' : 'New hit'} · Zero2Hero` : 'Zero2Hero · Monad launch radar';
     };
     tick();
     const id = setInterval(tick, 900);
@@ -138,6 +147,10 @@ export default function App() {
   }, [unacked.length, disco]);
 
   const closeToast = useCallback((id) => setToasts((l) => l.filter((t) => t.id !== id)), []);
+  const closeCelebration = useCallback(() => {
+    stopShow();
+    setCelebration(null);
+  }, []);
 
   if (!live.loaded) {
     return (
@@ -154,7 +167,7 @@ export default function App() {
       <header className="top">
         <div className="brand">
           <Crown />
-          <h1>MonKing</h1>
+          <h1>Zero2Hero</h1>
           <span className="brand-sub">Monad launch radar</span>
         </div>
         <SourceStatus status={live.status} connected={live.connected} />
@@ -188,6 +201,7 @@ export default function App() {
       </main>
 
       <Toasts toasts={toasts} launchpads={live.launchpads} onClose={closeToast} />
+      <STierCelebration show={celebration} onClose={closeCelebration} />
       <SettingsDrawer
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

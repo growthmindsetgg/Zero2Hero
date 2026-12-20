@@ -1,4 +1,4 @@
-// Puts MonKing on the internet from this computer.
+// Puts Zero2Hero on the internet from this computer.
 // Builds the site, serves it with the API on 127.0.0.1:8787, and opens a Cloudflare quick tunnel to it.
 // Prints the public https link (also saved to data/public-url.txt). Restarts either part if it stops.
 // Run: npm run public        (Ctrl+C stops both)
@@ -63,7 +63,7 @@ keep('tunnel', CLOUDFLARED, ['tunnel', '--no-autoupdate', '--url', `http://127.0
     mkdirSync(`${ROOT}/data`, { recursive: true });
     writeFileSync(`${ROOT}/data/public-url.txt`, m[0] + '\n');
     const bar = '='.repeat(m[0].length + 24);
-    console.log(`\n${bar}\n  MonKing is live at  ${m[0]}\n${bar}\n`);
+    console.log(`\n${bar}\n  Zero2Hero is live at  ${m[0]}\n${bar}\n`);
   },
 });
 

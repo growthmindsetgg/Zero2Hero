@@ -1,4 +1,4 @@
-// MonKing server: REST + Server-Sent Events + static site.
+// Zero2Hero server: REST + Server-Sent Events + static site.
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, dirname, sep } from 'node:path';
@@ -168,7 +168,7 @@ const server = http.createServer(async (req, res) => {
     // Everything below changes the server. Only allowed from this computer.
     if (path.startsWith('/api/') && req.method !== 'GET') {
       if (isPublic(req)) return json(res, 403, { error: 'read-only: filters are kept in your browser' });
-      if (!fromLocalPage(req)) return json(res, 403, { error: 'changes must come from a MonKing page on this computer' });
+      if (!fromLocalPage(req)) return json(res, 403, { error: 'changes must come from a Zero2Hero page on this computer' });
     }
 
     // The server's own settings (for the Telegram bot later). The website's filters live in each browser.
@@ -227,6 +227,6 @@ const server = http.createServer(async (req, res) => {
 process.on('unhandledRejection', (e) => console.error('[unhandled]', e));
 
 server.listen(PORT, HOST, () => {
-  console.log(`MonKing server on http://${HOST}:${PORT}`);
+  console.log(`Zero2Hero server on http://${HOST}:${PORT}`);
   startSources().catch((e) => console.error('sources failed to start', e));
 });

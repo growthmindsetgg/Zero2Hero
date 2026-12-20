@@ -85,9 +85,9 @@ const SIGNAL_HELP = {
 const DEMO = [
   ['launch', 'New launch'],
   ['hit', 'Filter hit'],
-  ['hot', 'Hot hit (4×)'],
-  ['disco', 'Disco hit (14×)'],
-  ['smart', 'MonKing pick'],
+  ['hot', 'B tier hit (4×)'],
+  ['disco', 'S tier hit (14×): siren + 3D'],
+  ['smart', 'Zero2Hero pick'],
   ['graduated', 'Graduated'],
   ['migrated', 'Migrated'],
   ['dex_paid', 'DEX paid'],
@@ -173,7 +173,7 @@ export function SettingsDrawer({ open, onClose, settings, onSave, onReset, launc
               <NumberField label="Launched within" suffix="min" step={30} value={f.maxAgeMin.value} onChange={(v) => setF('maxAgeMin', { value: v })} />
             </div>
             <div className="pads">
-              <span className="field-label">Skip thin markets, for filters and MonKing picks alike</span>
+              <span className="field-label">Skip thin markets, for filters and Zero2Hero picks alike</span>
               <div className="filter-row">
                 <Toggle checked={f.curveRaised.enabled} onChange={(v) => setF('curveRaised', { enabled: v })}>On a bonding curve</Toggle>
                 <NumberField label="Raised at least" prefix="$" step={100} value={f.curveRaised.min} onChange={(v) => setF('curveRaised', { min: v })} hint="Stops bots trading on an empty curve" />
@@ -201,20 +201,20 @@ export function SettingsDrawer({ open, onClose, settings, onSave, onReset, launc
           <section className="group">
             <h3>Score and flashing</h3>
             <p className="group-help">
-              The bar under a pinned token shows how far past your filters it is. Just clearing them scores 0. The score reaches 100 when every filter is beaten by the multiple below.
+              The bar under a pinned token shows how far past your filters it is. Just clearing them scores 0. The score reaches 100 when every filter is beaten by the multiple below. Tiers: D under 35, C from 35, B from 55, A from 75, S from the score below (siren, music and 3D celebration).
             </p>
             <div className="filter-row">
               <NumberField label="Score 100 at" suffix="× your filters" step={1} min={2} value={draft.score.fullAt} onChange={(v) => setDraft((d) => ({ ...d, score: { fullAt: v } }))} />
-              <NumberField label="Full disco from score" step={5} value={draft.alerts.discoAt} onChange={(v) => setAlerts({ discoAt: Math.min(100, v) })} />
+              <NumberField label="S tier from score" step={5} value={draft.alerts.discoAt} onChange={(v) => setAlerts({ discoAt: Math.min(100, v) })} />
             </div>
           </section>
 
           <section className="group">
             <div className="group-title">
-              <h3>MonKing logic</h3>
+              <h3>Zero2Hero logic</h3>
               <Toggle checked={draft.smart.enabled} onChange={(v) => setSmart({ enabled: v })}>On</Toggle>
             </div>
-            <p className="group-help">Situations worth a look even when a token misses your filters. A token is pinned as a MonKing pick when enough of these fire at once.</p>
+            <p className="group-help">Situations worth a look even when a token misses your filters. A token is pinned as a Zero2Hero pick when enough of these fire at once.</p>
             <div className="filter-row">
               <NumberField label="Signals needed" min={1} step={1} value={draft.smart.minSignals} onChange={(v) => setSmart({ minSignals: v })} />
             </div>
@@ -252,7 +252,7 @@ export function SettingsDrawer({ open, onClose, settings, onSave, onReset, launc
               ))}
             </div>
             <Toggle checked={demoStream} onChange={(v) => api.simulate(v ? 'stream-on' : 'stream-off')}>Stream demo launches every few seconds</Toggle>
-            <p className="field-hint">Only shown on the computer running MonKing. Demo tokens appear for every visitor.</p>
+            <p className="field-hint">Only shown on the computer running Zero2Hero. Demo tokens appear for every visitor.</p>
           </section>
           )}
         </div>

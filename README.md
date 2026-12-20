@@ -1,6 +1,6 @@
-# MonKing: Monad launch radar
+# Zero2Hero: Monad launch radar
 
-MonKing is a live website that lists every new token launched on Monad. Tokens that clear your filters are pinned to the top and flash until you mark them seen.
+Zero2Hero is a live website that lists every new token launched on Monad. Tokens that clear your filters are pinned to the top and flash until you mark them seen.
 
 ## Run it
 
@@ -33,23 +33,33 @@ This builds the site, serves it with the API on 127.0.0.1:8787, and opens a Clou
 - **It runs on this computer.** The site is up only while this PC is on and the script is running. Stop `npm run dev` first: both use port 8787 and the same database.
 - **The link changes** every time the tunnel restarts. For a fixed address, add a domain to your Cloudflare account and create a named tunnel (`cloudflared tunnel login`, then `cloudflared tunnel create monking` and `cloudflared tunnel route dns monking monking.yourdomain.com`).
 - **Each visitor has their own radar.** Filters, pinned hits, Seen and Dismiss are kept in the visitor's own browser (localStorage), checked with the same rules the server uses (`shared/hits.js`). Nothing a visitor does changes anyone else's view.
-- **The server is read-only to the public.** Any request that is relayed (Cloudflare adds `cf-connecting-ip`) or comes from another machine gets 403 on every change: server settings, hits and the demo. The demo buttons only show on the computer running MonKing, because demo tokens appear for everyone.
+- **The server is read-only to the public.** Any request that is relayed (Cloudflare adds `cf-connecting-ip`) or comes from another machine gets 403 on every change: server settings, hits and the demo. The demo buttons only show on the computer running Zero2Hero, because demo tokens appear for everyone.
 - **Live updates.** Quick tunnels hold streamed responses back for tens of seconds, so pages opened through a `trycloudflare.com` link poll `/api/poll` every 2 seconds instead of streaming. Set `MONKING_TRANSPORT=sse` or `poll` to force one.
 
 ## What you see
 
-- **On your radar** is the frozen list at the top. A token lands here when it clears your filters, when it trips enough MonKing logic signals, or both. It flashes until you click **Seen**. **Dismiss** removes it. A dismissed token comes back only if its score jumps by 25 or more, or if it reaches disco level.
+- **On your radar** is the frozen list at the top. A token lands here when it clears your filters, when it trips enough Zero2Hero logic signals, or both. It flashes until you click **Seen**. **Dismiss** removes it. A dismissed token comes back only if its score jumps by 25 or more, or if it reaches S tier.
 - **Score bar (0–100)** sits under every pinned row and shows how far past your filters the token is:
   - Each enabled minimum (market cap, volume, holders, liquidity) is scored on a log scale: 1× the threshold scores 0, and *N*× scores 100. *N* defaults to 10 and can be changed in Filters.
   - The row's score is the average of those per-metric scores.
-  - Blink intensity follows the score: 0–32 is a slow breathe, 33–65 pulses, 66–89 runs colour sweeps, and 90 or more goes full disco. At disco the page edge lights up, coloured spotlights circle the screen, the tab title flashes and a chime plays.
+  - Every pinned token gets a **tier** from its score, shown as a glossy letter badge on its row:
+
+    | Tier | Score | What happens |
+    | --- | --- | --- |
+    | **S** | 90+ (change it in Filters, "S tier from score") | Loud siren, then a hype track (about 11 s), a full-screen 3D celebration (spinning mirror-gold S, rings, confetti, light rays), the page edge lights up and the tab title flashes "S TIER". Click or Esc closes it and fades the sound |
+    | **A** | 75–89 | Fast colour sweeps, shining badge, stronger chime |
+    | **B** | 55–74 | Pulses |
+    | **C** | 35–54 | Gentle pulse |
+    | **D** | under 35 | Slow breathe |
+  - All sound is synthesised in the browser (WebAudio), so there are no audio files to download or license. Browsers only allow sound after your first click on the page, and **Sound on / Muted** in the top bar turns it all off.
+  - The 3D celebration uses three.js, loaded only when the first S hit lands.
   - Flashing stays under 3 per second, and the tool respects the OS "reduce motion" setting.
 - **All launches** is the full feed of new tokens. Its tabs narrow it to tokens on the bonding curve, graduated, migrated, or with DEX paid, and you can filter by launchpad or search.
 - **Popups** appear for graduations, migrations, DexScreener-paid profiles and new hits. Each popup has a launchpad badge and links.
 
-## MonKing logic (situational signals)
+## Zero2Hero logic (situational signals)
 
-These signals fire on their own, separate from your filters. A token is pinned as a *MonKing pick* when enough of them fire at once (2 by default). Each signal can be switched off and tuned in Filters.
+These signals fire on their own, separate from your filters. A token is pinned as a *Zero2Hero pick* when enough of them fire at once (2 by default). Each signal can be switched off and tuned in Filters.
 
 | Signal | Fires when |
 | --- | --- |
@@ -91,7 +101,7 @@ Run `node scripts/verify-live.mjs` to check the decoders and sources against kno
 
 ### Launchers we found on chain
 
-The busiest launcher right now is not in the public protocol registry, and its source code isn't published. It shows as "Unlisted launchpad 0xd674". Its factory is `0xd674…1b58`, and `0x275c…37a4` is a router that creates a token and buys it in one transaction. MonKing decodes it from on-chain data:
+The busiest launcher right now is not in the public protocol registry, and its source code isn't published. It shows as "Unlisted launchpad 0xd674". Its factory is `0xd674…1b58`, and `0x275c…37a4` is a router that creates a token and buys it in one transaction. Zero2Hero decodes it from on-chain data:
 
 - **Curves.** Every token gets its own curve contract, which holds the full 1B supply. Price is quote reserve ÷ token reserve, where the quote reserve is a virtual amount plus the quote raised so far.
 - **Two flavours.** Curves are quoted in MON or USDC:
@@ -100,7 +110,7 @@ The busiest launcher right now is not in the public protocol registry, and its s
   | --- | --- | --- | --- | --- |
   | MON | 165k MON | 410k MON | about $1.4k | about $17k |
   | USDC | $4k | $6k or $10k | $4k | $25k or more |
-- **Fees.** Each trade pays 1% protocol, a 1–5% creator tax and 0.2% treasury. MonKing reads the reserves after each trade, so fees and the 3-second anti-snipe tax are always accounted for.
+- **Fees.** Each trade pays 1% protocol, a 1–5% creator tax and 0.2% treasury. Zero2Hero reads the reserves after each trade, so fees and the 3-second anti-snipe tax are always accounted for.
 - **Graduation.** The factory emits a graduate event, and the remaining tokens and quote seed a Uniswap v4 pool at the curve's final price. You get a "Graduated to Uniswap V4" popup, and then DexScreener or GeckoTerminal take over the pricing.
 - **Creator.** Launches are sent by a relayer wallet, so the creator shown is the deployer recorded by the curve itself.
 - **Other launchers.** Unknown launcher contracts appear as "Contract 0x…" and can be filtered or excluded in Filters, under Launchpads.
@@ -114,7 +124,7 @@ Measured in Dec 2026, Monad is quiet. About one nad.fun launch a day, nad.fun to
 - DEX pools need at least $1k of liquidity
 - tokens still on a bonding curve need at least $500 raised
 
-The last two are "thin market" checks, and they apply to MonKing picks as well as to your filters. The $500-raised check exists because bots churn some empty curves. One token showed $9.6k of daily volume with $11 raised, and USDC-quoted curves on the 0xd674 launchpad already start at a $4k market cap. You can change both checks in Filters, under "Skip thin markets".
+The last two are "thin market" checks, and they apply to Zero2Hero picks as well as to your filters. The $500-raised check exists because bots churn some empty curves. One token showed $9.6k of daily volume with $11 raised, and USDC-quoted curves on the 0xd674 launchpad already start at a $4k market cap. You can change both checks in Filters, under "Skip thin markets".
 
 Raise them in Filters when activity picks up.
 
@@ -139,7 +149,7 @@ scripts/public.mjs  puts the site on the internet through a Cloudflare tunnel
 
 ## Testing alerts
 
-Open **Filters**, then use **Test alerts** to inject a launch, a filter hit, a hot hit, a disco hit, a MonKing pick, a graduation, a migration, or a DEX-paid event. Demo tokens are tagged and never mixed up with real ones. You can do the same from a terminal:
+Open **Filters**, then use **Test alerts** to inject a launch, a filter hit, a B-tier hit, an S-tier hit (siren and 3D celebration), a Zero2Hero pick, a graduation, a migration, or a DEX-paid event. Demo tokens are tagged and never mixed up with real ones. You can do the same from a terminal:
 
 ```powershell
 curl.exe -X POST http://127.0.0.1:8787/api/simulate -d '{\"action\":\"disco\"}'

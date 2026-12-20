@@ -457,7 +457,8 @@ td sub { font-size: 0.75em; }
 .tok-name { font-weight: 750; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
 .tok-sub { display: flex; gap: 8px; font-size: 12px; }
 tr.is-pinned td:first-child { box-shadow: inset 3px 0 0 var(--ink-2); }
-tr.is-fresh td { background: rgba(63, 125, 255, 0.07); }
+tr.is-fresh td { background: linear-gradient(rgba(63, 125, 255, 0.08), rgba(63, 125, 255, 0.08)) var(--ground-2); }
+tbody tr.is-fresh:hover td { background: var(--panel); }
 tr.is-fresh .avatar { animation: arrive 500ms cubic-bezier(0.2, 0.9, 0.3, 1.3); }
 @keyframes arrive { from { transform: scale(0.4); opacity: 0; } }
 .feed-empty { margin: 0; padding: 32px 16px; color: var(--ink-3); text-align: center; }
@@ -530,9 +531,9 @@ tr.is-fresh .avatar { animation: arrive 500ms cubic-bezier(0.2, 0.9, 0.3, 1.3); 
 .field { display: grid; gap: 4px; min-width: 0; }
 .field-label { font-size: 12px; color: var(--ink-3); font-weight: 550; }
 .field-hint { font-size: 11px; color: var(--ink-3); margin: 0; }
-.field-input { display: flex; align-items: center; background: var(--ground); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.field-input { display: flex; min-width: 0; align-items: center; background: var(--ground); border: 1px solid var(--line); border-radius: var(--r-sm); }
 .field-input:focus-within { border-color: var(--focus); }
-.field-input input { flex: 1; min-width: 0; background: transparent; border: 0; padding: 8px; outline: none; font-weight: 600; }
+.field-input input { flex: 1; min-width: 0; width: 100%; background: transparent; border: 0; padding: 8px; outline: none; font-weight: 600; }
 .affix { padding: 0 8px; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
 .seg { display: inline-flex; background: var(--ground); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 2px; }
 .seg button { border: 0; background: transparent; padding: 5px 10px; border-radius: 4px; cursor: pointer; color: var(--ink-3); font-weight: 650; font-size: 12px; white-space: nowrap; }
@@ -644,6 +645,7 @@ tr.is-fresh .avatar { animation: arrive 500ms cubic-bezier(0.2, 0.9, 0.3, 1.3); 
 .stier-text { position: absolute; left: 0; right: 0; bottom: 4vh; text-align: center; pointer-events: none; padding: 0 16px; }
 .stier-brand {
   margin: 0 0 10px; display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px 6px 8px; border-radius: 99px; background: rgba(5, 9, 24, 0.7);
   font: 900 15px/1 var(--font); font-stretch: 125%; letter-spacing: -0.01em; color: var(--ink);
 }
 .stier-kicker {

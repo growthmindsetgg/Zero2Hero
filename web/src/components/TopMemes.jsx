@@ -2,20 +2,12 @@ import { memo, useState } from 'react';
 import { Avatar, PadBadge, Age, links } from './bits.jsx';
 import { usd, num } from '../lib/format.js';
 import { useClock } from '../lib/clock.js';
+import { useSaved } from '../lib/saved.js';
+import { Star } from './Star.jsx';
+import { Change } from './Change.jsx';
 
 const SHOW = 10;
 const HOT_MS = 60 * 60_000; // a big buy in the last hour glows
-
-function Change({ value }) {
-  if (value == null || !Number.isFinite(value)) return <span className="tm-chg">–</span>;
-  const up = value >= 0;
-  return (
-    <span className={`tm-chg ${up ? 'up' : 'down'}`}>
-      {up ? '+' : ''}
-      {Math.abs(value) >= 1000 ? num(value) : value.toFixed(Math.abs(value) >= 100 ? 0 : 1)}%
-    </span>
-  );
-}
 
 // What each leaderboard ranks by: the big figure on the card.
 const TABS = [
@@ -37,6 +29,7 @@ const MemeCard = memo(function MemeCard({ m, launchpads, now, tab }) {
         {m.rank}
       </span>
       <Avatar token={m} size={34} />
+      <span className="tm-star"><Star token={m} /></span>
       <div className="tm-id">
         <a className="tm-name" href={l.dex} target="_blank" rel="noreferrer noopener" title={m.name}>
           {m.name || 'Unnamed'}
@@ -102,7 +95,10 @@ export function TopMemes({ top, launchpads }) {
   const [tabId, setTabId] = useState('memes');
   const now = useClock((t) => Math.floor(t / 30_000) * 30_000); // re-render every 30 s at most
   const tab = TABS.find((t) => t.id === tabId) ?? TABS[0];
-  const memes = top?.[tab.id] ?? [];
+  const [wish] = useSaved('wishlist');
+  const [onlyWish, setOnlyWish] = useState(false);
+  const wished = new Set(wish.map((w) => w.address));
+  const memes = (top?.[tab.id] ?? []).filter((m) => !onlyWish || wished.has(m.address));
   const shown = all ? memes : memes.slice(0, SHOW);
   return (
     <section className="tm" aria-labelledby="tm-title">
@@ -118,6 +114,9 @@ export function TopMemes({ top, launchpads }) {
             </button>
           ))}
         </div>
+        <button type="button" className={`btn btn-ghost tm-wish ${onlyWish ? 'on' : ''}`} aria-pressed={onlyWish} onClick={() => setOnlyWish((v) => !v)} title="Show only tokens in your wishlist">
+          ★ Wishlist only
+        </button>
         <p className="tm-note">{tab.note}</p>
         {memes.length > SHOW && (
           <button type="button" className="btn btn-ghost tm-more" onClick={() => setAll((v) => !v)}>
@@ -132,7 +131,7 @@ export function TopMemes({ top, launchpads }) {
           ))}
         </ol>
       ) : (
-        <p className="tm-empty">{top?.updatedAt ? tab.empty : 'Loading the leaderboards…'}</p>
+        <p className="tm-empty">{onlyWish ? 'None of your wishlist tokens are on this list.' : top?.updatedAt ? tab.empty : 'Loading the leaderboards…'}</p>
       )}
     </section>
   );

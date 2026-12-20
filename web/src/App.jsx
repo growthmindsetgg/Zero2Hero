@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLive } from './lib/api.js';
 import { useLocalHits, useLocalSettings } from './lib/local.js';
 import { chime, setSound, playSTier, stopShow } from './lib/sound.js';
@@ -12,11 +12,32 @@ import { SettingsDrawer } from './components/SettingsDrawer.jsx';
 import { num, usd } from './lib/format.js';
 import { TopMemes } from './components/TopMemes.jsx';
 import { Logo, Mark } from './components/Logo.jsx';
+import { useCloud } from './lib/cloud.js';
+import { SearchBar } from './components/SearchBar.jsx';
+import { WishlistBar } from './components/WishlistBar.jsx';
+import { AlertsBar } from './components/AlertsBar.jsx';
+import { DiscoBar, DiscoGlow, HOT_USD } from './components/DiscoBar.jsx';
+import { Trackers } from './components/Trackers.jsx';
+import { short } from './lib/format.js';
 
 let toastSeq = 0;
 
 
-function SourceStatus({ status, connected }) {
+const DEV_DETAIL = {
+  dev_buy: (ev) => `Dev bought${ev.usd ? ` ${usd(ev.usd)}` : ''}`,
+  dev_sell: (ev) => `Dev sold${ev.usd ? ` ${usd(ev.usd)}` : ''}`,
+  dev_transfer: (ev) => `Dev sent tokens to ${short(ev.to)}${ev.usd ? ` (${usd(ev.usd)})` : ''}`,
+};
+const BIG_FRESH_MS = 15 * 60_000; // a whale buy younger than this can set off the glow
+
+function SourceStatus({ status, connected, cloud }) {
+  if (cloud)
+    return (
+      <span className="live live-warn" title="The Zero2Hero server (the live launch radar) is offline. Leaderboards, alerts, hot tokens and trackers keep running from the cloud.">
+        <span className="dot" aria-hidden="true" />
+        Cloud mode
+      </span>
+    );
   const entries = Object.entries(status);
   const bad = entries.filter(([, s]) => !s.ok);
   const chain = status.chain;
@@ -74,6 +95,12 @@ export default function App() {
         chime('big_buy');
         return;
       }
+      if (DEV_DETAIL[ev.type]) {
+        const token = tokensRef.current[ev.token] ?? { address: ev.token, name: ev.name, symbol: ev.symbol, image: ev.image };
+        pushToast({ variant: ev.type, address: ev.token, token, name: ev.name, symbol: ev.symbol, detail: DEV_DETAIL[ev.type](ev), ttl: 14000 });
+        chime('big_buy');
+        return;
+      }
       if (ev.type === 'launch' || !settingsRef.current.alerts.popups[ev.type]) return;
       const token = tokensRef.current[ev.token];
       const detail = ev.type === 'migrated' && ev.dex ? `to ${ev.dex}` : ev.type === 'dex_paid' && ev.kind ? ev.kind : null;
@@ -103,6 +130,28 @@ export default function App() {
 
   const live = useLive(onEvent);
   tokensRef.current = live.tokens;
+  // The cloud feed runs whether or not the server is up: hot tokens, whales, activity leaders, 7-day list.
+  const feed = useCloud('/api/cloud/feed', 120_000);
+  const buzz = useCloud('/api/cloud/buzz', 30 * 60_000);
+  const [glowAt, setGlowAt] = useState(0);
+  const glow = useCallback(() => setGlowAt(Date.now()), []);
+  const top = useMemo(() => {
+    // Until the server's own leaderboards are in (a few minutes after it restarts), use the cloud feed's.
+    const t = live.top.updatedAt || !feed?.top ? live.top : feed.top;
+    // The server's 7-day list is empty for a few minutes after it restarts (and absent in cloud mode).
+    return !t.tokens7d?.length && buzz?.tokens7d?.length ? { ...t, tokens7d: buzz.tokens7d } : t;
+  }, [live.top, feed, buzz]);
+  const bigBuys = useMemo(() => {
+    const m = new Map();
+    for (const b of [...(live.top.bigBuys ?? []), ...(feed?.top?.bigBuys ?? [])]) if (!m.has(b.id)) m.set(b.id, b);
+    return [...m.values()].sort((a, b) => b.ts - a.ts);
+  }, [live.top, feed]);
+  const alerts = useMemo(() => {
+    const whale = bigBuys.map((b) => ({ ...b, kind: 'whale' }));
+    const hot = (feed?.hot ?? []).filter((h) => h.vol1h >= HOT_USD).map((h) => ({ ...h, id: `hot:${h.address}`, kind: 'hot', token: h.address, ts: feed.updatedAt }));
+    return [...live.alerts, ...whale, ...hot].sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0));
+  }, [live.alerts, bigBuys, feed]);
+  const freshWhales = bigBuys.filter((b) => Date.now() - b.ts < BIG_FRESH_MS).map((b) => b.id);
   const { hits, actions } = useLocalHits({ tokens: live.tokens, stateSeq: live.stateSeq, warming: live.warming, settings, clockSkew: live.clockSkew, onAlert: onHit });
 
   useEffect(() => {
@@ -172,7 +221,8 @@ export default function App() {
           <Logo as="h1" size={30} />
           <span className="brand-sub">Monad launch radar</span>
         </div>
-        <SourceStatus status={live.status} connected={live.connected} />
+        <SourceStatus status={live.status} connected={live.connected} cloud={live.cloud} />
+        <SearchBar tokens={live.tokens} />
         <div className="top-stats">
           <span className="stat-tracked">
             <b>{num(live.order.length)}</b> tokens tracked
@@ -207,13 +257,25 @@ export default function App() {
       </header>
 
       <main>
-        <HitDeck hits={hits} actions={actions} tokens={live.tokens} launchpads={live.launchpads} settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
-        <TopMemes top={live.top} launchpads={live.launchpads} />
-        <Feed tokens={live.tokens} order={live.order} hits={hits} launchpads={live.launchpads} />
+        {live.cloud && (
+          <p className="cloud-note" role="status">
+            <b>Cloud mode.</b> The live launch radar is paused because the Zero2Hero server is offline. Leaderboards, whale alerts, hot tokens and trackers keep updating from the cloud.
+          </p>
+        )}
+        <div className="bars">
+          <WishlistBar />
+          <AlertsBar alerts={alerts} devLive={!live.cloud && live.connected} />
+          <DiscoBar hot={feed?.hot} whaleIds={freshWhales} onGlow={glow} />
+        </div>
+        {!live.cloud && <HitDeck hits={hits} actions={actions} tokens={live.tokens} launchpads={live.launchpads} settings={settings} onOpenSettings={() => setSettingsOpen(true)} />}
+        <TopMemes top={top} launchpads={live.launchpads} />
+        <Trackers feed={feed} buzz={buzz} />
+        {!live.cloud && <Feed tokens={live.tokens} order={live.order} hits={hits} launchpads={live.launchpads} />}
       </main>
 
       <Toasts toasts={toasts} launchpads={live.launchpads} onClose={closeToast} />
       <STierCelebration show={celebration} onClose={closeCelebration} />
+      <DiscoGlow at={glowAt} />
       <SettingsDrawer
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

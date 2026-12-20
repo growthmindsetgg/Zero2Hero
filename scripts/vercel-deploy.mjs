@@ -4,7 +4,7 @@
 // the page reads directly, so Vercel's request quota isn't spent on live updates. Needs the Vercel CLI, logged in
 // (`vercel login`). The first run creates the Vercel project "zero2hero"; later runs reuse it (.vercel-site/.vercel).
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -25,8 +25,16 @@ if (!process.argv.includes('--no-build')) {
 
 // Fresh copy of the built site; keep .vercel (the project link) between runs.
 mkdirSync(OUT, { recursive: true });
-for (const f of ['index.html', 'assets', 'config.json', 'vercel.json', 'favicon.svg', 'favicon.ico', 'apple-touch-icon.png']) rmSync(`${OUT}/${f}`, { recursive: true, force: true });
+for (const f of ['index.html', 'assets', 'config.json', 'vercel.json', 'favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'api', 'package.json']) rmSync(`${OUT}/${f}`, { recursive: true, force: true });
 cpSync(`${ROOT}web/dist`, OUT, { recursive: true });
+// The cloud feed (cloud/*.js) runs as Vercel functions at /api/cloud/*: it keeps the leaderboards, hot tokens,
+// whale wallets and activity leaders live when the Zero2Hero server is off. Functions win over the /api rewrite.
+mkdirSync(`${OUT}/api/cloud`, { recursive: true });
+mkdirSync(`${OUT}/api/_shared`, { recursive: true });
+for (const f of readdirSync(`${ROOT}cloud`).filter((f) => f.endsWith('.js')))
+  writeFileSync(`${OUT}/api/cloud/${f}`, readFileSync(`${ROOT}cloud/${f}`, 'utf8').replaceAll("'../shared/", "'../_shared/"));
+for (const f of ['toplists.js', 'spam.js']) cpSync(`${ROOT}shared/${f}`, `${OUT}/api/_shared/${f}`);
+writeFileSync(`${OUT}/package.json`, JSON.stringify({ private: true, type: 'module' }) + '\n');
 // The site's permanent address (zero2hero-monad.vercel.app, a production domain of the project, so it follows
 // every deploy and is public; zero2hero-puce.vercel.app works too): /api/* there is forwarded to the data server (see rewrites below), so a
 // browser that can't reach the tunnel address, or still runs an old copy of the page, gets data through it.
@@ -44,7 +52,7 @@ const CSP = [
   "media-src 'self' blob: data:",
   // Any quick-tunnel host too: the tunnel address changes on every restart, and an open tab keeps the
   // policy it loaded with, so naming only today's address would strand it after the next restart.
-  `connect-src 'self' ${api} https://*.trycloudflare.com`,
+  `connect-src 'self' ${api} https://*.trycloudflare.com https://api.dexscreener.com https://rpc.monad.xyz`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
@@ -69,7 +77,7 @@ writeFileSync(
           ],
         },
         { source: '/config.json', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
-        { source: '/api/(.*)', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
+        { source: '/api/((?!cloud/).*)', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
         { source: '/', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
         { source: '/index.html', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
         { source: '/assets/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },

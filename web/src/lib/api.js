@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react';
 import { isSpam } from '../../../shared/spam.js';
+import { getCloud } from './cloud.js';
 
 const initial = {
   connected: false,
@@ -15,6 +16,8 @@ const initial = {
   demoStream: false,
   clockSkew: 0,
   top: { updatedAt: 0, memes: [], tokens24: [], tokens7d: [], mcap: [], bigBuys: [] }, // chain-wide leaderboards
+  alerts: [], // dev buys / sells / transfers (from the server)
+  cloud: false, // the Zero2Hero server is unreachable: showing the cloud feed instead
 };
 
 const MAX_TOKENS = 1500;
@@ -68,6 +71,8 @@ function reducer(s, a) {
         demo: !!a.data.demo,
         demoStream: a.data.demoStream,
         top: a.data.top ?? s.top,
+        alerts: a.data.alerts ?? [],
+        cloud: false,
         clockSkew: a.data.serverTime - Date.now(),
       };
     }
@@ -103,6 +108,11 @@ function reducer(s, a) {
       return { ...s, demoStream: a.data.stream };
     case 'top':
       return { ...s, top: a.data };
+    case 'alert':
+      return s.alerts.some((x) => x.id === a.data.id) ? s : { ...s, alerts: [a.data, ...s.alerts].slice(0, 40) };
+    case 'cloud':
+      // Server offline: leaderboards from the cloud feed; the launch radar keeps whatever it last had.
+      return { ...s, loaded: true, cloud: true, top: a.data.top ?? s.top, status: { cloud: { ok: true, detail: 'server offline, cloud data' } } };
     default:
       return s;
   }
@@ -135,6 +145,36 @@ export function useLive(onEvent) {
     // A single big buy on a top meme: a popup and a beep (no stored event, it is listed in the top memes).
     handlers.bigbuy = (b) => {
       if (readyRef.current) eventRef.current?.({ ...b, type: 'big_buy' });
+    };
+    // Dev bought / sold / sent tokens: listed in the alerts bar, and a popup.
+    handlers.alert = (a) => {
+      dispatch({ type: 'alert', data: a });
+      if (readyRef.current) eventRef.current?.({ ...a, type: a.kind });
+    };
+
+    // Cloud mode: after a few failed tries to reach the server (it's off), show the cloud feed, refreshed every
+    // 2 minutes, while still trying the server every 15 s. Only on the Vercel site (it has /config.json).
+    let fails = 0;
+    let cloudTimer = null;
+    const cloud = async () => {
+      try {
+        const feed = await getCloud('/api/cloud/feed');
+        if (!stopped && fails >= CLOUD_AFTER) dispatch({ type: 'cloud', data: feed });
+      } catch {
+        /* the cloud feed is busy too: try again next round */
+      }
+    };
+    const serverDown = () => {
+      fails++;
+      if (fails >= CLOUD_AFTER && hasConfig && !cloudTimer) {
+        cloud();
+        cloudTimer = setInterval(cloud, 120_000);
+      }
+    };
+    const serverUp = () => {
+      fails = 0;
+      clearInterval(cloudTimer);
+      cloudTimer = null;
     };
     const handle = (type, data) => handlers[type]?.(data);
     const later = (fn, ms) => {
@@ -172,15 +212,22 @@ export function useLive(onEvent) {
 
     // Polling: for links that hold streamed responses back (Cloudflare quick tunnels). Asks for everything
     // the server sent since the last answer, every couple of seconds.
+    let pollFails = 0;
     const poll = (after, boot) => async () => {
       try {
         const r = await get(`/api/poll?after=${after}&boot=${encodeURIComponent(boot)}`);
+        pollFails = 0;
         if (r.reset) return later(start, 0); // missed too much, or the server restarted: reload everything
         for (const m of r.messages) handle(m.type, m.data);
         dispatch({ type: 'connected', value: true });
         later(poll(r.seq, boot), document.hidden ? POLL_HIDDEN_MS : POLL_MS);
       } catch {
         dispatch({ type: 'connected', value: false });
+        // a few misses in a row: the server may be gone, start over (which falls back to the cloud feed)
+        if (++pollFails >= 5) {
+          pollFails = 0;
+          return later(start, 0);
+        }
         later(poll(after, boot), 3000);
       }
     };
@@ -190,6 +237,7 @@ export function useLive(onEvent) {
       try {
         const st = await get('/api/state');
         if (stopped) return;
+        serverUp();
         if (st.transport === 'poll') {
           handle('state', st);
           dispatch({ type: 'connected', value: true });
@@ -197,7 +245,8 @@ export function useLive(onEvent) {
         } else stream();
       } catch {
         dispatch({ type: 'connected', value: false });
-        later(start, 2000);
+        serverDown();
+        later(start, fails >= CLOUD_AFTER ? 15_000 : 2000);
       }
     };
     start();
@@ -206,6 +255,7 @@ export function useLive(onEvent) {
       stopped = true;
       clearTimeout(timer);
       clearTimeout(watchdog);
+      clearInterval(cloudTimer);
       es?.close();
     };
   }, []);
@@ -214,6 +264,7 @@ export function useLive(onEvent) {
 }
 
 const POLL_MS = 2000;
+const CLOUD_AFTER = 3; // failed tries to reach the server before the cloud feed takes over
 const POLL_HIDDEN_MS = 5000;
 
 // Where the live data comes from. Normally the server that served this page (''). The Vercel copy of the site
@@ -221,6 +272,7 @@ const POLL_HIDDEN_MS = 5000;
 // site itself, which forwards /api/* to the data server, for networks that block the data server's address).
 // Direct first; every 3 failures in a row switch to the other way and read the file again, in case it moved.
 let base = '';
+let hasConfig = false; // this is the Vercel copy of the site (it has a cloud feed to fall back on)
 let failures = 0;
 let viaProxy = false;
 const origin = (u) => (typeof u === 'string' && /^https:\/\/[^/\s]+$/.test(u.replace(/\/+$/, '')) ? u.replace(/\/+$/, '') : '');
@@ -229,6 +281,7 @@ async function resolveBase() {
     const r = await fetch('/config.json', { cache: 'no-store' });
     if (!r.ok) return;
     const { api, direct } = await r.json();
+    hasConfig = true;
     const d = origin(direct);
     const a = api ? location.origin : ''; // the Vercel site forwards /api/*, on any of its addresses
     base = (viaProxy ? a : d) || a || d || base;

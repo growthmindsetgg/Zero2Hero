@@ -296,6 +296,14 @@ let topGetter = null;
 export const setTopMemesGetter = (fn) => (topGetter = fn);
 const getTopMemesSafe = () => topGetter?.() ?? { updatedAt: 0, memes: [], bigBuys: [] };
 
+// Recent alerts (dev buys / sells / transfers), kept so a page opened later still sees the last few.
+const alerts = [];
+export function pushAlert(a) {
+  alerts.unshift(a);
+  alerts.length = Math.min(alerts.length, 40);
+  bus.emit('sse', { type: 'alert', data: a });
+}
+
 export function snapshot() {
   const sorted = [...tokens.values()].sort((a, b) => b.createdAt - a.createdAt);
   const list = [];
@@ -315,6 +323,7 @@ export function snapshot() {
     events: store.recentEvents(80).filter((e) => e.type !== 'launch'),
     status,
     top: getTopMemesSafe(),
+    alerts,
     serverTime: now,
   };
 }

@@ -36,9 +36,36 @@ which Vercel forwards to the server.
    address changes, so the Vercel address always works. Open pages find the new address after a few failed
    requests. Set `ZERO2HERO_VERCEL=0` to turn this off.
 
-The Vercel site is only as up as the server behind it: if this PC is off, the page loads but shows
-"Connecting". For 24/7, run the server on a VPS (setup B below) and point Vercel at it with
+### With the PC off: cloud mode (free, automatic)
+
+The Vercel deploy also publishes two free Vercel functions (`cloud/`, served at `/api/cloud/feed` and
+`/api/cloud/buzz`). They read GeckoTerminal and DexScreener themselves and are cached at Vercel's edge, so all
+visitors share a handful of upstream calls (every 2 minutes for the feed, every 30 minutes for the buzz board).
+When the page can't reach the Zero2Hero server for a few tries, it switches to **cloud mode** by itself and
+switches back when the server returns.
+
+| | Server on | PC off (cloud mode) |
+|---|---|---|
+| Leaderboards (memes / tokens 24h, 7 days, market cap) | yes | yes |
+| Token search, wishlist | yes | yes (DexScreener, from the browser) |
+| Hot · 1h bar and disco glow, whale-buy alerts | yes | yes |
+| Trackers: whale wallets, watched wallets, meme buzz 1h/24h/7d/30d | yes | yes |
+| New-launch radar, tiers, S-tier siren, holder counts | yes | no (needs the server's chain indexer) |
+| Dev alerts (dev buying / selling / sending tokens) | yes | no (needs the server's chain indexer) |
+
+No API keys are needed. X / Twitter mention counts are not available: X has no free API for reading them.
+For the full radar 24/7, run the server on a VPS (setup B below) and point Vercel at it with
 `node scripts/vercel-deploy.mjs https://your-server-address`.
+
+### Your own domain on the Vercel site
+
+1. Buy a domain at any registrar (Cloudflare Registrar, Namecheap, Porkbun...).
+2. Vercel dashboard > project **zero2hero** > **Settings > Domains** > add `zero2hero.yourdomain.com` (or the
+   bare domain).
+3. At the registrar's DNS, add the record Vercel shows: for a subdomain a `CNAME` to `cname.vercel-dns.com`;
+   for the bare domain an `A` record to `76.76.21.21`. Vercel issues the HTTPS certificate by itself within
+   minutes.
+4. Pages on the new domain work straight away (the page uses the address it was opened from).
 
 ## Create the tunnel (both setups)
 

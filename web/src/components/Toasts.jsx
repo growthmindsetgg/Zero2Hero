@@ -11,6 +11,9 @@ const TITLE = {
   smart: 'Zero2Hero pick',
   s_tier: 'S tier hit! Hero rank',
   big_buy: 'Big buy on a top meme',
+  dev_buy: 'Dev is buying',
+  dev_sell: 'Dev is selling',
+  dev_transfer: 'Dev moved tokens',
 };
 
 // Sparks thrown out when a toast lands. A plain launch toast stays quiet; S tier gets the biggest burst.

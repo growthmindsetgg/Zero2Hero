@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFeed, buildBuzz, trendPct, hourly, dailyCandles } from '../cloud/core.js';
+import { buildFeed, buildBuzz, trendPct, hourly, dailyCandles, PINNED_MEMES } from '../cloud/core.js';
 
 const now = Date.parse('2026-12-20T12:00:00Z');
 const tok = (id, symbol, name = symbol) => ({ id, type: 'token', attributes: { address: id, symbol, name } });
@@ -49,8 +49,20 @@ test('cloud buzz: daily candles retry a 429 once and keep the last good answer',
   let calls = 0;
   const ok = { data: { attributes: { ohlcv_list: [[1, 0, 0, 0, 0, 5]] } } };
   const flaky = async () => (++calls === 1 ? { ok: false, status: 429 } : { ok: true, json: async () => ok });
-  assert.deepEqual(await dailyCandles(['p1'], flaky, { pause: 1 }), [ok]);
+  assert.deepEqual([...await dailyCandles(['p1'], flaky, { pause: 1 })], [ok]);
   assert.equal(calls, 2);
   const down = async () => ({ ok: false, status: 429 });
-  assert.deepEqual(await dailyCandles(['p1', 'p2'], down, { pause: 1 }), [ok, null]);
+  assert.deepEqual([...await dailyCandles(['p1', 'p2'], down, { pause: 1 })], [ok, null]);
+});
+
+test('cloud buzz: a pinned meme ($JAMES) is on the board even when too quiet for the busiest pools', async () => {
+  const J = PINNED_MEMES[0];
+  const b = await buildBuzz({ now, fetchImpl: fake({
+    'dexscreener': [{ baseToken: { address: J, symbol: 'JAMES', name: 'The Busy Bull of Monad' }, pairAddress: '0x' + '9'.repeat(40), volume: { h24: 130 }, txns: { h24: { buys: 6, sells: 4 } }, info: { socials: [{ type: 'telegram', url: 'https://t.me/TheBusyBullOfMonad' }] } }],
+    '/pools?': page,
+  }) });
+  const j = b.tokens.find((t) => t.address === J);
+  assert.ok(j && j.meme && j.symbol === 'JAMES' && j.vol24 === 130);
+  assert.equal(j.pool, '0x' + '9'.repeat(40));
+  assert.equal(j.socials.telegram, 'https://t.me/TheBusyBullOfMonad');
 });

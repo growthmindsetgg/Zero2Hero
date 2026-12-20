@@ -33,7 +33,7 @@ mkdirSync(`${OUT}/api/cloud`, { recursive: true });
 mkdirSync(`${OUT}/api/_shared`, { recursive: true });
 for (const f of readdirSync(`${ROOT}cloud`).filter((f) => f.endsWith('.js')))
   writeFileSync(`${OUT}/api/cloud/${f}`, readFileSync(`${ROOT}cloud/${f}`, 'utf8').replaceAll("'../shared/", "'../_shared/"));
-for (const f of ['toplists.js', 'spam.js']) cpSync(`${ROOT}shared/${f}`, `${OUT}/api/_shared/${f}`);
+for (const f of ['toplists.js', 'spam.js', 'candles.js']) cpSync(`${ROOT}shared/${f}`, `${OUT}/api/_shared/${f}`);
 writeFileSync(`${OUT}/package.json`, JSON.stringify({ private: true, type: 'module' }) + '\n');
 // The site's permanent address (zero2hero-monad.vercel.app, a production domain of the project, so it follows
 // every deploy and is public; zero2hero-puce.vercel.app works too): /api/* there is forwarded to the data server (see rewrites below), so a
@@ -52,7 +52,7 @@ const CSP = [
   "media-src 'self' blob: data:",
   // Any quick-tunnel host too: the tunnel address changes on every restart, and an open tab keeps the
   // policy it loaded with, so naming only today's address would strand it after the next restart.
-  `connect-src 'self' ${api} https://*.trycloudflare.com https://api.dexscreener.com https://rpc.monad.xyz`,
+  `connect-src 'self' ${api} https://*.trycloudflare.com https://api.dexscreener.com https://api.geckoterminal.com https://rpc.monad.xyz`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",

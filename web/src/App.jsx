@@ -9,17 +9,10 @@ import { Feed } from './components/Feed.jsx';
 import { Toasts } from './components/Toasts.jsx';
 import { SettingsDrawer } from './components/SettingsDrawer.jsx';
 import { num } from './lib/format.js';
+import { Logo, Mark } from './components/Logo.jsx';
 
 let toastSeq = 0;
 
-function Crown() {
-  return (
-    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" className="crown">
-      <path d="M6 23 4.2 10.5l6.6 5L16 7l5.2 8.5 6.6-5L26 23Z" />
-      <rect x="6" y="24.6" width="20" height="2.8" rx="1.4" />
-    </svg>
-  );
-}
 
 function SourceStatus({ status, connected }) {
   const entries = Object.entries(status);
@@ -51,9 +44,6 @@ function DiscoAmbient({ on }) {
   if (!on) return null;
   return (
     <div className="ambient" aria-hidden="true">
-      <span className="spot s1" />
-      <span className="spot s2" />
-      <span className="spot s3" />
       <span className="edge" />
     </div>
   );
@@ -154,9 +144,10 @@ export default function App() {
 
   if (!live.loaded) {
     return (
-      <div className="boot">
-        <Crown />
-        <p>{live.connected ? 'Loading' : 'Connecting to the live feed'}</p>
+      <div className="boot" role="status">
+        <Mark size={64} className="boot-mark" />
+        <p className="boot-name">Zero2Hero</p>
+        <p className="boot-msg">{live.connected ? 'Loading the latest Monad launches' : 'Connecting to the live feed'}</p>
       </div>
     );
   }
@@ -166,17 +157,16 @@ export default function App() {
       <DiscoAmbient on={disco} />
       <header className="top">
         <div className="brand">
-          <Crown />
-          <h1>Zero2Hero</h1>
+          <Logo as="h1" size={30} />
           <span className="brand-sub">Monad launch radar</span>
         </div>
         <SourceStatus status={live.status} connected={live.connected} />
         <div className="top-stats">
-          <span>
+          <span className="stat-tracked">
             <b>{num(live.order.length)}</b> tokens tracked
           </span>
-          <span>
-            <b>{unacked.length}</b> waiting for you
+          <span className={`stat-waiting ${unacked.length ? 'is-on' : ''}`} title={`${unacked.length} waiting for you`}>
+            <b>{unacked.length}</b> <span className="stat-label">waiting for you</span>
           </span>
         </div>
         <div className="top-actions">
@@ -184,10 +174,19 @@ export default function App() {
             type="button"
             className={`btn btn-icon ${settings.alerts.sound ? '' : 'muted'}`}
             aria-pressed={settings.alerts.sound}
-            title={settings.alerts.sound ? 'Sound on' : 'Sound off'}
+            title={settings.alerts.sound ? 'Sound on, click to mute' : 'Muted, click to turn sound on'}
+            aria-label="Alert sound"
             onClick={() => saveSettings({ alerts: { ...settings.alerts, sound: !settings.alerts.sound } })}
           >
-            {settings.alerts.sound ? 'Sound on' : 'Muted'}
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" className="ico">
+              <path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor" />
+              {settings.alerts.sound ? (
+                <path d="M13 7a4 4 0 0 1 0 6M15.2 4.8a7 7 0 0 1 0 10.4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              ) : (
+                <path d="m13 7.5 5 5m0-5-5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              )}
+            </svg>
+            <span className="btn-label">{settings.alerts.sound ? 'Sound on' : 'Muted'}</span>
           </button>
           <button type="button" className="btn btn-primary" onClick={() => setSettingsOpen(true)}>
             Filters

@@ -4,6 +4,7 @@ import { ScoreBar } from './ScoreBar.jsx';
 import { age, multiple, num, usd } from '../lib/format.js';
 import { S_TIER, tierLetter } from '../../../shared/filters.js';
 
+const WINDOW = { m5: '5m', h1: '1h', h24: '24h' };
 const KIND = { filter: 'Your filters', smart: 'Zero2Hero pick', both: 'Filters + Zero2Hero pick' };
 
 const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, actions }) {
@@ -14,6 +15,7 @@ const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, act
     const p = part(k);
     return p && p.multiple >= 1 ? <em className="mult">{multiple(p.multiple)}</em> : null;
   };
+  const letter = tierLetter(hit.tier);
   const cls = ['hit', `tier-${hit.tier}`, blinking ? 'blink' : 'calm', hit.live ? '' : 'stale', hit.kind === 'smart' ? 'is-smart' : ''].join(' ');
 
   return (
@@ -24,10 +26,11 @@ const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, act
       <div className="hit-body">
         <span className="fx-flash" aria-hidden="true" />
         <span className="fx-beam" aria-hidden="true" />
+        <span className={`tier-badge tb-${letter}`} title={`${letter} tier, score ${hit.score}`} aria-label={`${letter} tier`}>
+          {letter}
+        </span>
+        <div className="hit-content">
         <div className="hit-main">
-          <span className={`tier-badge tb-${tierLetter(hit.tier)}`} title={`${tierLetter(hit.tier)} tier`} aria-label={`${tierLetter(hit.tier)} tier`}>
-            {tierLetter(hit.tier)}
-          </span>
           <Avatar token={token} size={40} />
           <div className="hit-id">
             <div className="hit-name">
@@ -52,7 +55,7 @@ const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, act
               </dd>
             </div>
             <div>
-              <dt>Volume {vw}</dt>
+              <dt>Volume {WINDOW[vw] ?? vw}</dt>
               <dd>
                 {usd(token.vol?.[vw])} {mult('volume')}
               </dd>
@@ -96,6 +99,7 @@ const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, act
         )}
 
         <ScoreBar hit={hit} discoAt={settings.alerts.discoAt} />
+        </div>
       </div>
       </div>
     </li>
@@ -117,7 +121,7 @@ export function HitDeck({ hits, actions, tokens, now, launchpads, settings, onOp
 
   const summary = [
     f.mcap.enabled && `Market cap ${usd(f.mcap.min)}${f.mcap.max > 0 ? ` to ${usd(f.mcap.max)}` : '+'}`,
-    f.volume.enabled && `Volume ${f.volume.window} ${usd(f.volume.min)}+`,
+    f.volume.enabled && `Volume ${WINDOW[f.volume.window] ?? f.volume.window} ${usd(f.volume.min)}+`,
     f.holders.enabled && `${num(f.holders.min)}+ holders`,
     f.liquidity.enabled && `Liquidity ${usd(f.liquidity.min)}+`,
   ].filter(Boolean);
@@ -127,10 +131,26 @@ export function HitDeck({ hits, actions, tokens, now, launchpads, settings, onOp
       <header className="deck-head">
         <h2 id="deck-title">
           On your radar <span className="count">{list.length}</span>
+          {unacked.length > 0 && <span className="deck-new">{unacked.length} new</span>}
         </h2>
         <p className="deck-filters">
-          {summary.length ? summary.join(f.match === 'all' ? ', and ' : ', or ') : 'No filters enabled'}
-          {settings.smart.enabled && <>, plus Zero2Hero picks</>}
+          <span className="deck-filters-label">Pinning tokens with</span>
+          {summary.length ? (
+            summary.map((s, i) => (
+              <span key={s} className="crit">
+                {i > 0 && <span className="crit-join">{f.match === 'all' ? 'and' : 'or'}</span>}
+                <span className="chip">{s}</span>
+              </span>
+            ))
+          ) : (
+            <span className="chip chip-off">no filters</span>
+          )}
+          {settings.smart.enabled && (
+            <span className="crit">
+              <span className="crit-join">or</span>
+              <span className="chip chip-smart">Zero2Hero picks</span>
+            </span>
+          )}
           <button type="button" className="link" onClick={onOpenSettings}>
             Edit filters
           </button>
@@ -151,7 +171,22 @@ export function HitDeck({ hits, actions, tokens, now, launchpads, settings, onOp
 
       {list.length === 0 ? (
         <div className="deck-empty">
-          <p>Nothing has cleared your filters yet. Tokens that do will pin here and flash until you mark them seen.</p>
+          <div className="empty-ladder" aria-hidden="true">
+            {['D', 'C', 'B', 'A', 'S'].map((l) => (
+              <span key={l} className={`tier-badge tb-${l}`}>
+                {l}
+              </span>
+            ))}
+          </div>
+          <div>
+            <p className="empty-title">Nothing on your radar yet</p>
+            <p className="empty-text">
+              When a new launch clears your filters it pins here, ranked from D to S, and flashes until you mark it seen. An S tier hit sounds the siren.
+            </p>
+          </div>
+          <button type="button" className="btn btn-ghost" onClick={onOpenSettings}>
+            Edit filters
+          </button>
         </div>
       ) : (
         <ol className="hits">

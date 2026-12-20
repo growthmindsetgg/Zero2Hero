@@ -29,24 +29,24 @@ const Row = memo(function Row({ t, now, launchpads, pinned, fresh }) {
           </span>
         </span>
       </td>
-      <td>
+      <td className="opt">
         <PadBadge id={t.launchpad} launchpads={launchpads} />
       </td>
       <td>
         <StatusPill token={t} />
         {t.dexPaidAt && <span className="tag tag-paid">Paid</span>}
       </td>
-      <td className="n">
+      <td className="n opt">
         <Price value={t.priceUsd} />
       </td>
       <td className="n strong">{usd(t.mcapUsd)}</td>
-      <td className="n">{usd(t.vol?.m5)}</td>
+      <td className="n opt">{usd(t.vol?.m5)}</td>
       <td className="n">{usd(t.vol?.h1)}</td>
       <td className="n">
         {num(t.holders)}
         {t.holders10m > 0 && <small className="up"> +{t.holders10m}</small>}
       </td>
-      <td className="n bs">
+      <td className="n bs opt">
         {b + s > 0 ? (
           <>
             <span className="up">{b}</span>/<span className="down">{s}</span>
@@ -105,7 +105,7 @@ export function Feed({ tokens, order, hits, now, launchpads }) {
   return (
     <section className="feed" aria-labelledby="feed-title">
       <h2 id="feed-title" className="sr-only">
-        All deployments
+        All launches
       </h2>
       <div className="feed-bar">
         <div className="tabs" role="tablist">
@@ -140,14 +140,14 @@ export function Feed({ tokens, order, hits, now, launchpads }) {
           <thead>
             <tr>
               <th>Token</th>
-              <th>Launchpad</th>
+              <th className="opt">Launchpad</th>
               <th>Stage</th>
-              <th className="n">Price</th>
+              <th className="n opt">Price</th>
               <th className="n">Market cap</th>
-              <th className="n">Vol 5m</th>
+              <th className="n opt">Vol 5m</th>
               <th className="n">Vol 1h</th>
               <th className="n">Holders</th>
-              <th className="n">Buys/sells 1h</th>
+              <th className="n opt">Buys/sells 1h</th>
               <th className="n">Age</th>
               <th>Open</th>
             </tr>
@@ -158,7 +158,7 @@ export function Feed({ tokens, order, hits, now, launchpads }) {
             ))}
           </tbody>
         </table>
-        {rows.length === 0 && <p className="feed-empty">{order.length ? 'No tokens match this view.' : 'Waiting for the first launch. New tokens appear here the moment they are deployed.'}</p>}
+        {rows.length === 0 && <p className="feed-empty">{order.length ? 'No tokens match this view. Clear the search or pick another tab.' : 'Waiting for the first launch. New tokens appear here the moment they are deployed.'}</p>}
         {rows.length > limit && (
           <button type="button" className="btn btn-ghost more" onClick={() => setLimit((l) => l + PAGE)}>
             Show {Math.min(PAGE, rows.length - limit)} more of {rows.length - limit}

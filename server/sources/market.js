@@ -110,7 +110,9 @@ async function refreshDex() {
       }
       setStatus('geckoterminal', true);
     } catch (e) {
-      setStatus('geckoterminal', false, e.message);
+      // GeckoTerminal's free limit is shared with the leaderboards: a busy minute is retried in 30 s, not an outage.
+      if (e.status === 429) setStatus('geckoterminal', true, 'busy, retrying');
+      else setStatus('geckoterminal', false, e.message);
     }
   }
 }

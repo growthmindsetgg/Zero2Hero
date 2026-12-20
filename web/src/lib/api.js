@@ -14,7 +14,7 @@ const initial = {
   demo: false, // demo buttons allowed (only when viewing from the server's own computer)
   demoStream: false,
   clockSkew: 0,
-  top: { updatedAt: 0, memes: [], bigBuys: [] }, // most-bought memes of the last 24h (any age, any launchpad)
+  top: { updatedAt: 0, memes: [], tokens24: [], tokens7d: [], mcap: [], bigBuys: [] }, // chain-wide leaderboards
 };
 
 const MAX_TOKENS = 1500;

@@ -17,7 +17,15 @@ function Change({ value }) {
   );
 }
 
-const MemeCard = memo(function MemeCard({ m, launchpads, now }) {
+// What each leaderboard ranks by: the big figure on the card.
+const TABS = [
+  { id: 'memes', label: 'Memes · 24h', title: 'Top memes · last 24h', note: 'Memes bought most in the last 24 hours, any launchpad, any age, at least $100 bought. A single buy of $2k+ beeps.', figure: (m) => m.boughtUsd, unit: 'bought 24h', empty: 'No meme has $100+ bought in the last 24 hours yet.' },
+  { id: 'tokens24', label: 'Tokens · 24h', title: 'Top tokens · last 24h', note: 'Every Monad token (stablecoins aside) by USD bought in the last 24 hours.', figure: (m) => m.boughtUsd, unit: 'bought 24h', empty: 'No token data yet.' },
+  { id: 'tokens7d', label: 'Tokens · 7 days', title: 'Top tokens · last 7 days', note: 'Monad tokens by USD bought over the last 7 days (daily volume × share of buys).', figure: (m) => m.bought7dUsd, unit: 'bought 7d', empty: 'Adding up the last 7 days, back in a few minutes.' },
+  { id: 'mcap', label: 'Market cap', title: 'Largest by market cap', note: 'The biggest tokens on Monad by market cap: their supply on Monad × price, with at least $2k of liquidity behind them.', figure: (m) => m.capUsd, unit: 'cap on Monad', empty: 'No market data yet.' },
+];
+
+const MemeCard = memo(function MemeCard({ m, launchpads, now, tab }) {
   const l = links(m, launchpads);
   const big = m.bigBuy;
   const hot = big && now - big.ts < HOT_MS;
@@ -43,9 +51,9 @@ const MemeCard = memo(function MemeCard({ m, launchpads, now }) {
           )}
         </span>
       </div>
-      <div className="tm-bought" title="Estimated USD bought in the last 24h (volume × share of trades that were buys)">
-        <b>{usd(m.boughtUsd)}</b>
-        <small>bought 24h</small>
+      <div className="tm-bought" title={tab.id === 'mcap' ? 'Market cap (or fully diluted value when no market cap is reported)' : 'Estimated USD bought (volume × share of trades that were buys)'}>
+        <b>{usd(tab.figure(m))}</b>
+        <small>{tab.unit}</small>
       </div>
       <dl className="tm-stats">
         <div>
@@ -61,10 +69,17 @@ const MemeCard = memo(function MemeCard({ m, launchpads, now }) {
             <dd>{num(m.buyers)}</dd>
           </div>
         )}
-        <div>
-          <dt>MC</dt>
-          <dd>{usd(m.mcapUsd)}</dd>
-        </div>
+        {tab.id === 'mcap' ? (
+          <div>
+            <dt>Bought 24h</dt>
+            <dd>{usd(m.boughtUsd)}</dd>
+          </div>
+        ) : (
+          <div>
+            <dt>MC</dt>
+            <dd>{usd(m.mcapUsd)}</dd>
+          </div>
+        )}
         <div>
           <dt>24h</dt>
           <dd>
@@ -81,20 +96,29 @@ const MemeCard = memo(function MemeCard({ m, launchpads, now }) {
   );
 });
 
-/** Most-bought memes of the last 24 hours, any age and any launchpad, with big single buys flagged. */
+/** Chain-wide leaderboards: memes and tokens by USD bought (24h, 7 days) and by market cap. */
 export function TopMemes({ top, launchpads }) {
   const [all, setAll] = useState(false);
+  const [tabId, setTabId] = useState('memes');
   const now = useClock((t) => Math.floor(t / 30_000) * 30_000); // re-render every 30 s at most
-  const memes = top?.memes ?? [];
+  const tab = TABS.find((t) => t.id === tabId) ?? TABS[0];
+  const memes = top?.[tab.id] ?? [];
   const shown = all ? memes : memes.slice(0, SHOW);
   return (
     <section className="tm" aria-labelledby="tm-title">
       <div className="tm-head">
         <h2 id="tm-title">
           <span className="tm-flame" aria-hidden="true" />
-          Top memes · last 24h
+          {tab.title}
         </h2>
-        <p className="tm-note">Most bought in the last 24 hours, any launchpad, any age, at least $100 bought. A single buy of $2k+ beeps.</p>
+        <div className="tabs tm-tabs" role="tablist" aria-label="Leaderboard">
+          {TABS.map((t) => (
+            <button key={t.id} role="tab" type="button" aria-selected={t.id === tab.id} className={t.id === tab.id ? 'on' : ''} onClick={() => setTabId(t.id)}>
+              {t.label} <span className="count">{(top?.[t.id] ?? []).length}</span>
+            </button>
+          ))}
+        </div>
+        <p className="tm-note">{tab.note}</p>
         {memes.length > SHOW && (
           <button type="button" className="btn btn-ghost tm-more" onClick={() => setAll((v) => !v)}>
             {all ? 'Show top 10' : `Show all ${memes.length}`}
@@ -104,11 +128,11 @@ export function TopMemes({ top, launchpads }) {
       {memes.length ? (
         <ol className="tm-list">
           {shown.map((m) => (
-            <MemeCard key={m.address} m={m} launchpads={launchpads} now={now} />
+            <MemeCard key={m.address} m={m} launchpads={launchpads} now={now} tab={tab} />
           ))}
         </ol>
       ) : (
-        <p className="tm-empty">{top?.updatedAt ? 'No meme has $100+ bought in the last 24 hours yet.' : 'Loading the most-bought memes of the last 24 hours…'}</p>
+        <p className="tm-empty">{top?.updatedAt ? tab.empty : 'Loading the leaderboards…'}</p>
       )}
     </section>
   );

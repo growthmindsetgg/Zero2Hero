@@ -942,7 +942,8 @@ tr.is-quiet:hover .avatar, tr.is-quiet:hover .pad, tr.is-quiet:hover .status, tr
   background: linear-gradient(135deg, var(--gold), var(--pink));
   box-shadow: 0 0 12px rgba(255, 174, 69, 0.9);
 }
-.tm-note { margin: 0; color: var(--ink-2); font-size: 13px; }
+.tm-note { order: 4; margin: 0; flex-basis: 100%; color: var(--ink-2); font-size: 13px; }
+.tm-tabs { margin-left: 8px; }
 .tm-more { margin-left: auto; }
 .tm-empty { margin: 0; padding: 16px 20px; border-radius: var(--r-lg); background: var(--sheen), var(--glass); box-shadow: var(--glass-edge); color: var(--ink-2); }
 .tm-list {

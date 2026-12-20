@@ -94,11 +94,16 @@ setInterval(() => {
   for (const res of clients) send(res, 'ping', String(Date.now()));
 }, 15_000).unref();
 
-function json(res, code, body) {
+function json(res, code, body, extra) {
   const s = typeof body === 'string' ? body : JSON.stringify(body); // a string is already JSON
-  res.writeHead(code, { ...SECURITY_HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.writeHead(code, { ...SECURITY_HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store', ...extra });
   res.end(s);
 }
+
+// The site can also be served from another address (the Vercel copy, see docs/DEPLOY.md), which reads the
+// live data from here. Only the read-only GET endpoints are shared, without cookies or credentials: they
+// hold the same public data every visitor already sees. Every change still requires a page on this computer.
+const READ_CORS = { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' };
 
 const badRequest = (msg) => Object.assign(new Error(msg), { status: 400 });
 async function readBody(req) {
@@ -182,7 +187,7 @@ const server = http.createServer(async (req, res) => {
       const ip = clientIp(req);
       if (clients.size >= MAX_STREAMS) return json(res, 503, { error: 'too many viewers right now, try again in a minute' });
       if ((streamsByIp.get(ip) ?? 0) >= MAX_STREAMS_PER_IP) return json(res, 429, { error: 'too many open tabs from your address' });
-      res.writeHead(200, { ...SECURITY_HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+      res.writeHead(200, { ...SECURITY_HEADERS, ...READ_CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
       let st = state(req);
       // The cached snapshot can be up to a second old: send it, then the messages that came after it.
       if (backlog.length && st.seq < backlog[0].seq - 1) {
@@ -198,8 +203,8 @@ const server = http.createServer(async (req, res) => {
       streamsByIp.set(ip, (streamsByIp.get(ip) ?? 0) + 1);
       return;
     }
-    if (path === '/api/state' && req.method === 'GET') return json(res, 200, state(req).json);
-    if (path === '/api/poll' && req.method === 'GET') return json(res, 200, pollSince(Number(url.searchParams.get('after')), url.searchParams.get('boot')));
+    if (path === '/api/state' && req.method === 'GET') return json(res, 200, state(req).json, READ_CORS);
+    if (path === '/api/poll' && req.method === 'GET') return json(res, 200, pollSince(Number(url.searchParams.get('after')), url.searchParams.get('boot')), READ_CORS);
     if (path === '/api/settings' && req.method === 'GET') return json(res, 200, getSettings());
 
     // Everything below changes the server. Only allowed from this computer.

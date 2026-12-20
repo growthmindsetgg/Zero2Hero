@@ -15,6 +15,29 @@ Both need **a domain on a free Cloudflare account**: buy one at Cloudflare Regis
 add a domain you already own (Add a site, then change its nameservers at your registrar to the two Cloudflare
 shows you). Cloudflare then handles DNS and SSL for you.
 
+## Vercel website (permanent free address, no domain needed)
+
+Vercel can't run the Zero2Hero server, but it can serve the website itself at a permanent
+`https://zero2hero….vercel.app` address. The live data keeps coming from the Zero2Hero server (this PC or a
+VPS). The page reads it directly, so Vercel's free request quota isn't spent on live updates.
+
+1. Install and log in to the Vercel CLI once: `npm i -g vercel` then `vercel login`.
+2. With the server running (`node scripts/public.mjs`), publish the site:
+
+   ```powershell
+   node scripts/vercel-deploy.mjs
+   ```
+
+   It builds the site, adds `config.json` with the server's current address, and deploys it as the Vercel
+   project `zero2hero` (set `ZERO2HERO_VERCEL_PROJECT` for another name).
+3. From then on, `node scripts/public.mjs` re-publishes `config.json` to Vercel by itself whenever the tunnel
+   address changes, so the Vercel address always works. Open pages find the new address after a few failed
+   requests. Set `ZERO2HERO_VERCEL=0` to turn this off.
+
+The Vercel site is only as up as the server behind it: if this PC is off, the page loads but shows
+"Connecting". For 24/7, run the server on a VPS (setup B below) and point Vercel at it with
+`node scripts/vercel-deploy.mjs https://your-server-address`.
+
 ## Create the tunnel (both setups)
 
 1. In the Cloudflare dashboard open **Zero Trust > Networks > Tunnels > Create a tunnel**, pick **Cloudflared**

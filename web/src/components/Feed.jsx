@@ -15,25 +15,32 @@ const PAGE = 150;
 
 const FRESH_MS = 20_000; // a new row is highlighted for this long
 
+/** Volume cell: "–" when nothing traded, so empty rows don't read as a column of "$0". */
+const vol = (v) => (v > 0 ? usd(v) : '–');
+
 // Rows re-render only when their token, its pinned state or the launchpad list changes. The age cell and the
 // "fresh" highlight follow the clock on their own.
 const Row = memo(function Row({ t, launchpads, pinned }) {
   const fresh = useClock((now) => now - t.createdAt < FRESH_MS);
   const b = t.txns?.h1?.buys ?? 0;
   const s = t.txns?.h1?.sells ?? 0;
+  // No trades, no volume and no holders: drawn quietly so tokens with real activity stand out.
+  const quiet = !(t.vol?.h1 > 0) && !(t.vol?.m5 > 0) && !(t.vol?.h24 > 0) && !(t.holders > 0) && b + s === 0;
   return (
-    <tr className={`${pinned ? 'is-pinned' : ''} ${fresh ? 'is-fresh' : ''}`}>
+    <tr className={`${pinned ? 'is-pinned' : ''} ${fresh ? 'is-fresh' : ''} ${quiet ? 'is-quiet' : ''}`}>
       <td className="c-token">
-        <Avatar token={t} size={28} />
-        <span className="tok">
-          <span className="tok-name">
-            {t.name || 'Unnamed'} {t.sim && <span className="tag tag-demo">Demo</span>}
+        <div className="tok-cell">
+          <Avatar token={t} size={28} />
+          <span className="tok">
+            <span className="tok-name">
+              {t.name || 'Unnamed'} {t.sim && <span className="tag tag-demo">Demo</span>}
+            </span>
+            <span className="tok-sub">
+              <span className="sym">${t.symbol || '???'}</span>
+              <CopyAddress address={t.address} />
+            </span>
           </span>
-          <span className="tok-sub">
-            <span className="sym">${t.symbol || '???'}</span>
-            <CopyAddress address={t.address} />
-          </span>
-        </span>
+        </div>
       </td>
       <td className="opt">
         <PadBadge id={t.launchpad} launchpads={launchpads} />
@@ -46,10 +53,10 @@ const Row = memo(function Row({ t, launchpads, pinned }) {
         <Price value={t.priceUsd} />
       </td>
       <td className="n strong">{usd(t.mcapUsd)}</td>
-      <td className="n opt">{usd(t.vol?.m5)}</td>
-      <td className="n">{usd(t.vol?.h1)}</td>
+      <td className="n opt">{vol(t.vol?.m5)}</td>
+      <td className="n">{vol(t.vol?.h1)}</td>
       <td className="n">
-        {num(t.holders)}
+        {t.holders > 0 ? num(t.holders) : '–'}
         {t.holders10m > 0 && <small className="up"> +{t.holders10m}</small>}
       </td>
       <td className="n bs opt">
@@ -144,7 +151,20 @@ export function Feed({ tokens, order, hits, launchpads }) {
       </div>
 
       <div className="table-wrap">
-        <table>
+        <table className="feed-table">
+          <colgroup>
+            <col className="col-token" />
+            <col className="col-pad" />
+            <col className="col-stage" />
+            <col className="col-price" />
+            <col className="col-num" />
+            <col className="col-num" />
+            <col className="col-num" />
+            <col className="col-holders" />
+            <col className="col-bs" />
+            <col className="col-age" />
+            <col className="col-links" />
+          </colgroup>
           <thead>
             <tr>
               <th>Token</th>

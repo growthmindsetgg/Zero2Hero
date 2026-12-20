@@ -104,3 +104,15 @@ export function StatusPill({ token }) {
     </span>
   );
 }
+
+/** Rank names for the tier letters: the Zero2Hero journey, from Rookie (D) up to Hero (S). */
+export const RANKS = { D: 'Rookie', C: 'Rising', B: 'Contender', A: 'Elite', S: 'Hero' };
+
+/** Glossy hexagonal rank emblem for a tier letter. Purely decorative unless `label` is set. */
+export function RankEmblem({ letter, className = '', label }) {
+  return (
+    <span className={`emblem em-${letter} ${className}`} title={label} aria-label={label} aria-hidden={label ? undefined : true} role={label ? 'img' : undefined}>
+      <span className="em-letter">{letter}</span>
+    </span>
+  );
+}

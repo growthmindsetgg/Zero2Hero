@@ -10,6 +10,7 @@ const TITLE = {
   hit_upgrade: 'Levelled up a tier',
   smart: 'Zero2Hero pick',
   s_tier: 'S tier hit! Hero rank',
+  big_buy: 'Big buy on a top meme',
 };
 
 // Sparks thrown out when a toast lands. A plain launch toast stays quiet; S tier gets the biggest burst.

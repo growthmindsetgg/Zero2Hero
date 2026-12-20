@@ -14,6 +14,7 @@ const initial = {
   demo: false, // demo buttons allowed (only when viewing from the server's own computer)
   demoStream: false,
   clockSkew: 0,
+  top: { updatedAt: 0, memes: [], bigBuys: [] }, // most-bought memes of the last 24h (any age, any launchpad)
 };
 
 const MAX_TOKENS = 1500;
@@ -66,6 +67,7 @@ function reducer(s, a) {
         warming: !!a.data.warming,
         demo: !!a.data.demo,
         demoStream: a.data.demoStream,
+        top: a.data.top ?? s.top,
         clockSkew: a.data.serverTime - Date.now(),
       };
     }
@@ -99,6 +101,8 @@ function reducer(s, a) {
       return { ...s, launchpads: a.data };
     case 'demo':
       return { ...s, demoStream: a.data.stream };
+    case 'top':
+      return { ...s, top: a.data };
     default:
       return s;
   }
@@ -127,7 +131,11 @@ export function useLive(onEvent) {
         if (readyRef.current && !ev.silent) eventRef.current?.(ev);
       },
     };
-    for (const t of ['launch', 'tokens', 'status', 'warming', 'demo', 'launchpads']) handlers[t] = (data) => dispatch({ type: t, data });
+    for (const t of ['launch', 'tokens', 'status', 'warming', 'demo', 'launchpads', 'top']) handlers[t] = (data) => dispatch({ type: t, data });
+    // A single big buy on a top meme: a popup and a beep (no stored event, it is listed in the top memes).
+    handlers.bigbuy = (b) => {
+      if (readyRef.current) eventRef.current?.({ ...b, type: 'big_buy' });
+    };
     const handle = (type, data) => handlers[type]?.(data);
     const later = (fn, ms) => {
       clearTimeout(timer);

@@ -9,7 +9,8 @@ import { HitDeck } from './components/HitDeck.jsx';
 import { Feed } from './components/Feed.jsx';
 import { Toasts } from './components/Toasts.jsx';
 import { SettingsDrawer } from './components/SettingsDrawer.jsx';
-import { num } from './lib/format.js';
+import { num, usd } from './lib/format.js';
+import { TopMemes } from './components/TopMemes.jsx';
 import { Logo, Mark } from './components/Logo.jsx';
 
 let toastSeq = 0;
@@ -67,6 +68,12 @@ export default function App() {
   // Graduated / migrated / DEX paid, from the server.
   const onEvent = useCallback(
     (ev) => {
+      if (ev.type === 'big_buy') {
+        const token = { address: ev.token, name: ev.name, symbol: ev.symbol, image: ev.image };
+        pushToast({ variant: 'big_buy', address: ev.token, token, name: ev.name, symbol: ev.symbol, detail: `${usd(ev.usd)} bought in one go`, ttl: 16000 });
+        chime('big_buy');
+        return;
+      }
       if (ev.type === 'launch' || !settingsRef.current.alerts.popups[ev.type]) return;
       const token = tokensRef.current[ev.token];
       const detail = ev.type === 'migrated' && ev.dex ? `to ${ev.dex}` : ev.type === 'dex_paid' && ev.kind ? ev.kind : null;
@@ -201,6 +208,7 @@ export default function App() {
 
       <main>
         <HitDeck hits={hits} actions={actions} tokens={live.tokens} launchpads={live.launchpads} settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
+        <TopMemes top={live.top} launchpads={live.launchpads} />
         <Feed tokens={live.tokens} order={live.order} hits={hits} launchpads={live.launchpads} />
       </main>
 

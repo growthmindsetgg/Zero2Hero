@@ -111,6 +111,30 @@ export function trendPct(daily) {
   return Math.round((num / den / mean) * 1000) / 10;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lastCandles = new Map(); // pool -> last good candle answer (kept while this function instance is warm)
+
+/** Daily candles per pool. GeckoTerminal's free API limits bursts, so read two at a time, retry a 429 once, and
+ * fall back to this instance's last good answer for a pool. */
+export async function dailyCandles(pools, fetchImpl = fetch, { pause = 1500 } = {}) {
+  const out = new Array(pools.length).fill(null);
+  const one = async (i) => {
+    const path = `/pools/${pools[i]}/ohlcv/day?limit=30&currency=usd`;
+    for (let attempt = 0; attempt < 2 && !out[i]; attempt++) {
+      try {
+        out[i] = await gecko(path, fetchImpl);
+        lastCandles.set(pools[i], out[i]);
+      } catch (e) {
+        if (e.status !== 429 || attempt) break;
+        await sleep(pause);
+      }
+    }
+    out[i] ??= lastCandles.get(pools[i]) ?? null;
+  };
+  for (let i = 0; i < pools.length; i += 2) await Promise.all([i, i + 1].filter((j) => j < pools.length).map(one));
+  return out;
+}
+
 /** Activity leaders for 1h / 24h / 7d / 30d, 7-day trends, social links, and the 7-day leaderboard. */
 export async function buildBuzz({ fetchImpl = fetch, now = Date.now() } = {}) {
   const pages = (await settled(POOL_PAGES.map((p) => gecko(p, fetchImpl)))).filter(Boolean);
@@ -122,7 +146,7 @@ export async function buildBuzz({ fetchImpl = fetch, now = Date.now() } = {}) {
   const byVol = all.filter((r) => r.pools.length).sort((a, b) => b.volUsd - a.volUsd);
   // Mostly memes (the periods rank memes), plus the two busiest other tokens for the 7-day leaderboard.
   const cands = [...byVol.filter((r) => r.meme).slice(0, BUZZ_TOKENS - 2), ...byVol.filter((r) => !r.meme).slice(0, 2)];
-  const candles = await settled(cands.map((c) => gecko(`/pools/${c.pools[0].address}/ohlcv/day?limit=30&currency=usd`, fetchImpl)));
+  const candles = await dailyCandles(cands.map((c) => c.pools[0].address), fetchImpl);
   const ds = await settled([
     cands.length && getJson(`https://api.dexscreener.com/tokens/v1/monad/${cands.map((c) => c.address).join(',')}`, { fetchImpl }),
   ]);
@@ -151,6 +175,7 @@ export async function buildBuzz({ fetchImpl = fetch, now = Date.now() } = {}) {
   const lists = buildLists(forLists(rows), { weekVol, now });
   return {
     updatedAt: now,
+    partial: candles.some((c) => !c),
     periods: {
       h1: lead(hours.map((h) => ({ ...h, trades1h: h.buys1h + h.sells1h })), 'trades1h'),
       h24: lead(all.map((r) => ({ ...r, trades24: r.buys + r.sells })), 'trades24'),
@@ -171,7 +196,8 @@ export function handler(build, { maxAge, stale }) {
     res.setHeader('x-content-type-options', 'nosniff');
     try {
       last = await build();
-      res.setHeader('cache-control', `public, max-age=30, s-maxage=${maxAge}, stale-while-revalidate=${stale}`);
+      // An incomplete answer (some calls refused) is cached briefly, so the next visitor gets a fuller one soon.
+      res.setHeader('cache-control', `public, max-age=30, s-maxage=${last.partial ? Math.min(maxAge, 120) : maxAge}, stale-while-revalidate=${stale}`);
       res.status(200).json(last);
     } catch (e) {
       if (last) {

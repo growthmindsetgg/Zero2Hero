@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFeed, buildBuzz, trendPct, hourly } from '../cloud/core.js';
+import { buildFeed, buildBuzz, trendPct, hourly, dailyCandles } from '../cloud/core.js';
 
 const now = Date.parse('2026-12-20T12:00:00Z');
 const tok = (id, symbol, name = symbol) => ({ id, type: 'token', attributes: { address: id, symbol, name } });
@@ -43,4 +43,14 @@ test('cloud buzz: period leaders, 7-day list, trend and socials', async () => {
   assert.ok(trendPct([100, 200, 300, 400, 500, 600, 700]) > 0 && trendPct([7, 6, 5, 4, 3, 2, 1]) < 0);
   assert.equal(trendPct([1, 2]), undefined);
   assert.equal(hourly(new Map()).length, 0);
+});
+
+test('cloud buzz: daily candles retry a 429 once and keep the last good answer', async () => {
+  let calls = 0;
+  const ok = { data: { attributes: { ohlcv_list: [[1, 0, 0, 0, 0, 5]] } } };
+  const flaky = async () => (++calls === 1 ? { ok: false, status: 429 } : { ok: true, json: async () => ok });
+  assert.deepEqual(await dailyCandles(['p1'], flaky, { pause: 1 }), [ok]);
+  assert.equal(calls, 2);
+  const down = async () => ({ ok: false, status: 429 });
+  assert.deepEqual(await dailyCandles(['p1', 'p2'], down, { pause: 1 }), [ok, null]);
 });

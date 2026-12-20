@@ -46,3 +46,29 @@ export function nextHit(prev, token, settings, now = Date.now()) {
 
 export const markSeen = (h) => ({ ...h, acked: true });
 export const markDismissed = (h) => ({ ...h, dismissed: true, acked: true, dismissedScore: h.score, dismissedTier: h.tier });
+
+const isRec = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+// the page reads reasons.checks / signals / parts as lists of records
+function cleanReasons(r) {
+  if (!isRec(r)) return undefined;
+  const list = (v) => (Array.isArray(v) ? v.filter(isRec) : []);
+  return { checks: list(r.checks), signals: list(r.signals), parts: list(r.parts) };
+}
+
+/**
+ * Hit records read back from storage (a browser's localStorage), which may be corrupt, edited by hand or
+ * written by an older version. Keeps only well-formed records, keyed by their own token address; anything
+ * else is dropped instead of crashing the page on every load.
+ */
+export function sanitizeHits(stored, max = 500) {
+  const out = new Map();
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return out;
+  for (const [key, h] of Object.entries(stored)) {
+    if (out.size >= max) break;
+    if (!h || typeof h !== 'object' || Array.isArray(h) || h.token !== key || !/^0x[0-9a-f]{40}$/i.test(key)) continue;
+    const num = (v, d) => (Number.isFinite(v) ? v : d);
+    // numbers the page sorts and compares by; the next re-check recomputes score and tier anyway
+    out.set(key, { ...h, score: num(h.score, 0), tier: num(h.tier, 1), firstHitAt: num(h.firstHitAt, 0), reasons: cleanReasons(h.reasons), acked: !!h.acked, dismissed: !!h.dismissed, live: !!h.live });
+  }
+  return out;
+}

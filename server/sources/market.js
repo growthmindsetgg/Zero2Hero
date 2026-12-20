@@ -57,7 +57,8 @@ function dexCandidates() {
   const now = Date.now();
   return allTokens()
     .filter((t) => !t.sim && t.status !== 'curve' && (now - t.createdAt < 7 * DAY || isPinned(t.address)))
-    .sort((a, b) => Number(isPinned(b.address)) - Number(isPinned(a.address)) || (a.dsUpdatedAt ?? 0) - (b.dsUpdatedAt ?? 0));
+    // pinned first, bot-farm tokens last (hundreds a day would otherwise take most of the 90 slots per round)
+    .sort((a, b) => Number(isPinned(b.address)) - Number(isPinned(a.address)) || Number(!!a.farm) - Number(!!b.farm) || (a.dsUpdatedAt ?? 0) - (b.dsUpdatedAt ?? 0));
 }
 
 let lastGecko = 0;
@@ -76,7 +77,8 @@ async function refreshDex() {
         continue;
       }
       const fields = { address: t.address, ...d, marketSource: 'DexScreener', image: t.image ?? safeUrl(d.image) };
-      fields.dexLabel = DEX_LABEL[d.dexId] ?? d.dexId;
+      // own keys only: a dex id like "__proto__" must not turn the label into an object (React can't render it)
+      fields.dexLabel = d.dexId && Object.hasOwn(DEX_LABEL, d.dexId) ? DEX_LABEL[d.dexId] : d.dexId;
       if (t.status === 'nopool') {
         fields.status = 'dex';
         fields.dex = fields.dexLabel;
@@ -126,7 +128,8 @@ function nextPaidCandidate() {
     if (!young && !isPinned(t.address)) continue;
     const last = paidChecked.get(t.address) ?? 0;
     // pinned and graduated tokens are rechecked more often
-    const every = isPinned(t.address) ? 60_000 : t.status === 'curve' || t.status === 'nopool' ? 10 * 60_000 : 3 * 60_000;
+    // bot-farm tokens rarely: hundreds of them would otherwise crowd real tokens out of the ~50 checks a minute
+    const every = isPinned(t.address) ? 60_000 : t.farm ? 30 * 60_000 : t.status === 'curve' || t.status === 'nopool' ? 10 * 60_000 : 3 * 60_000;
     if (now - last < every) continue;
     if (last < bestKey) {
       best = t;
@@ -165,6 +168,7 @@ async function paidLoop() {
 
 // ---------- nad.fun metadata ----------
 const nadDone = new Set();
+const nadFails = new Map(); // addr -> failed lookups
 async function nadLoop() {
   for (;;) {
     const t = allTokens()
@@ -203,13 +207,26 @@ async function nadLoop() {
       setStatus('nad.fun', true);
     } catch (e) {
       if (e.status === 404) nadDone.add(t.address);
+      else {
+        const fails = (nadFails.get(t.address) ?? 0) + 1;
+        nadFails.set(t.address, fails);
+        if (fails >= 5) nadDone.add(t.address); // give up on this token rather than retry it forever
+      }
       setStatus('nad.fun', e.status === 404, e.status === 404 ? undefined : e.message);
       if (e.status === 429) await sleep(30_000);
     }
   }
 }
 
+// Forget bookkeeping for tokens the engine has pruned, so these sets don't grow for as long as the server runs.
+function pruneBookkeeping() {
+  for (const a of paidChecked.keys()) if (!getToken(a)) paidChecked.delete(a);
+  for (const a of nadDone) if (!getToken(a)) nadDone.delete(a);
+  for (const a of nadFails.keys()) if (!getToken(a) || nadDone.has(a)) nadFails.delete(a);
+}
+
 export async function startMarket() {
+  setInterval(pruneBookkeeping, 10 * 60_000).unref();
   await refreshPrices();
   setInterval(refreshPrices, 60_000).unref();
   (async () => {

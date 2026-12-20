@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, applySettings } from '../shared/settings.js';
-import { nextHit, markSeen, markDismissed } from '../shared/hits.js';
+import { nextHit, markSeen, markDismissed, sanitizeHits } from '../shared/hits.js';
 
 const S = applySettings(DEFAULT_SETTINGS, { smart: { enabled: false } });
 const now = Date.now();
@@ -49,4 +49,25 @@ test('stored or submitted settings are validated: bad values fall back, labels s
   assert.equal(s.filters.mcap.min, DEFAULT_SETTINGS.filters.mcap.min);
   assert.equal(s.smart.minSignals, 1);
   assert.equal(s.smart.signals.surge.label, 'Volume surge');
+});
+
+test('corrupt saved hits are dropped instead of crashing the page', () => {
+  const a = '0x' + 'a'.repeat(40);
+  const b = '0x' + 'b'.repeat(40);
+  const good = nextHit(undefined, token({ address: a }), S, now).hit;
+  const stored = { [a]: good, [b]: null, '0xnot-an-address': { token: '0xnot-an-address' }, ['0x' + 'c'.repeat(40)]: 'text', ['0x' + 'd'.repeat(40)]: { token: 'other' } };
+  const m = sanitizeHits(stored);
+  assert.deepEqual([...m.keys()], [a]);
+  assert.equal(m.get(a).score, good.score);
+  for (const junk of [null, 5, 'x', [], [good]]) assert.equal(sanitizeHits(junk).size, 0);
+});
+
+test('saved hits with odd fields are repaired to what the page reads', () => {
+  const a = '0x' + 'e'.repeat(40);
+  const h = sanitizeHits({ [a]: { token: a, score: 'high', reasons: { parts: 'x', signals: [null, { key: 'surge' }] } } }).get(a);
+  assert.equal(h.score, 0);
+  assert.equal(h.tier, 1);
+  assert.deepEqual(h.reasons.parts, []);
+  assert.deepEqual(h.reasons.signals, [{ key: 'surge' }]);
+  assert.equal(h.acked, false);
 });

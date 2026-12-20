@@ -54,6 +54,7 @@ This builds the site, serves it with the API on 127.0.0.1:8787, and opens a Clou
   - All sound is synthesised in the browser (WebAudio), so there are no audio files to download or license. Browsers only allow sound after your first click on the page, and **Sound on / Muted** in the top bar turns it all off.
   - The 3D celebration uses three.js, loaded only when the first S hit lands.
   - Flashing stays under 3 per second, and the tool respects the OS "reduce motion" setting.
+- **Bot farms are hidden by default.** Some launcher contracts deploy hundreds of tokens a day, each with a new name, a ~$400 pool, one buy and no holders. A launcher contract ("Contract 0x…") or a deploying wallet with 10+ launches in 24 hours, where at most 20% show any life, counts as a farm (`shared/spam.js`). Its tokens with no traction (under 5 holders, under $100 of 24h volume, under 10 trades) are hidden from the feed and can't be pinned. Tick **Show N bot / copy-paste** to see them. A farm token that gets real activity shows again by itself. The "hide copy-paste" filter setting controls both.
 - **All launches** is the full feed of new tokens. Its tabs narrow it to tokens on the bonding curve, graduated, migrated, or with DEX paid, and you can filter by launchpad or search.
 - **Popups** appear for graduations, migrations, DexScreener-paid profiles and new hits. Each popup has a launchpad badge and links.
 

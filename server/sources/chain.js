@@ -11,6 +11,7 @@ import { ABI, TOPIC, ERC20, NADFUN, D674, D674_CURVE, UNIV4_POOL_MANAGER, FACTOR
 import { upsertToken, recordEvent, getToken, setStatus, setWarming, allTokens, isPinned } from '../engine.js';
 import { registerLaunchpad, ALIASES } from '../launchpads.js';
 import { sleep } from './limiter.js';
+import { findFarms, isFarmToken } from '../../shared/spam.js';
 
 const EVENT_HOURS = Number(process.env.BACKFILL_HOURS || 48); // nad.fun + pool events
 const MINT_HOURS = Number(process.env.MINT_BACKFILL_HOURS || 3); // chain-wide new-token scan (heavier)
@@ -27,6 +28,21 @@ const dirtyCurves = new Set(); // 0xd674 tokens that traded since their reserves
 const pendingLaunches = []; // 0xd674 launch logs whose curve could not be read yet (rate limits): retried each tick
 const knownOld = new Set(); // contracts confirmed not to be new tokens
 const discovering = new Map(); // addr -> promise
+let farms = new Set(); // bot-farm launchers and wallets (shared/spam.js), refreshed by markSpam()
+// Logs whose handling failed on a transient error (rate limit, timeout): retried on later ticks instead of
+// being lost when the cursor moves on. Bounded so a long outage can't grow it without limit.
+const retryQueue = []; // { kind: 'life' | 'mint', log, tries }
+const RETRY_MAX = 2000;
+const RETRY_TRIES = 20;
+/** Queue a log for another try. False (the caller logs it) if the error was definitive or it failed too often. */
+function retryLater(kind, log, e, tries = 1) {
+  if (e?.queued) return true; // already queued elsewhere (0xd674 launches retry through pendingLaunches)
+  if (e && !e.transient) return false; // a definitive answer: retrying won't change it
+  if (tries >= RETRY_TRIES) return false;
+  if (retryQueue.length >= RETRY_MAX) retryQueue.shift();
+  retryQueue.push({ kind, log, tries });
+  return true;
+}
 
 let cursor = 0;
 let head = 0;
@@ -157,13 +173,13 @@ function curveWindows(c, usd) {
 /** Contracts that received supply in the creation tx (a launcher's curve or vault) are not holders. */
 async function launcherHeldFor(addr, hash) {
   const out = [];
-  const receipt = hash ? await rpc('eth_getTransactionReceipt', [hash]).catch(() => null) : null;
+  const receipt = hash ? await soft(rpc('eth_getTransactionReceipt', [hash])) : null;
   const recipients = new Set();
   for (const l of receipt?.logs ?? []) {
     if (l.address.toLowerCase() === addr && l.topics[0] === TOPIC.Transfer && l.topics.length === 3) recipients.add('0x' + l.topics[2].slice(26));
   }
   for (const r of recipients) {
-    const code = await rpc('eth_getCode', [r, 'latest']).catch(() => '0x');
+    const code = await soft(rpc('eth_getCode', [r, 'latest']));
     if (code && code !== '0x') out.push(r);
   }
   return out;
@@ -204,13 +220,14 @@ async function discoverToken(addr, creationBlock, { txHash, venue } = {}) {
     // Which contract launched it? The `to` of the transaction that minted the supply.
     let hash = txHash;
     if (!hash) {
-      const logs = await rpc('eth_getLogs', [{ address: addr, topics: [TOPIC.Transfer, '0x' + ZERO.slice(2).padStart(64, '0')], fromBlock: hex(creationBlock), toBlock: hex(creationBlock + 50) }], { wide: true }).catch(() => []);
-      hash = logs[0]?.transactionHash;
+      const logs = await soft(rpc('eth_getLogs', [{ address: addr, topics: [TOPIC.Transfer, '0x' + ZERO.slice(2).padStart(64, '0')], fromBlock: hex(creationBlock), toBlock: hex(creationBlock + 50) }], { wide: true }));
+      hash = logs?.[0]?.transactionHash;
     }
     let launchpad = 'direct';
     let creator;
     if (hash) {
-      const tx = await rpc('eth_getTransactionByHash', [hash]).catch(() => null);
+      // a node that never answered would make every launch look like a direct deploy: retry later instead
+      const tx = await soft(rpc('eth_getTransactionByHash', [hash]));
       if (tx) {
         launchpad = launcherFor(tx.to);
         creator = tx.from?.toLowerCase();
@@ -241,6 +258,8 @@ async function discoverToken(addr, creationBlock, { txHash, venue } = {}) {
       dex: venue?.dex,
       pool: venue?.pool,
       repeat: repeat || undefined,
+      // a launcher already known to mass-deploy dead tokens: hidden from the first second, not after the next scan
+      farm: isFarmToken({ address: addr, launchpad, creator, createdAt }, farms) || undefined,
       holderExclude,
     });
     tracker.add(addr, creationBlock, holderExclude);
@@ -287,7 +306,13 @@ function firstPools(logs) {
 async function discoverFromPool(token, block, venue) {
   if (getToken(token) || knownOld.has(token)) return;
   const lo = Math.max(1, block - KEEP_HOURS * BLOCKS_PER_HOUR);
-  const created = await findCreationBlock(token, lo, block).catch(() => null);
+  let created;
+  try {
+    created = await findCreationBlock(token, lo, block);
+  } catch (e) {
+    if (e.transient) throw e; // rate limited or offline: not an answer, so don't mark the token as old
+    created = null;
+  }
   if (created == null) {
     knownOld.add(token);
     return;
@@ -437,7 +462,7 @@ async function handleLifecycle(log) {
     if (log.topics[0] === D674.topic.launch) {
       return d674Launch(log).catch((e) => {
         pendingLaunches.push(log);
-        throw e;
+        throw Object.assign(e, { queued: true });
       });
     }
     if (log.topics[0] === D674.topic.graduate) return d674Graduate(log);
@@ -543,7 +568,7 @@ async function handleLifecycle(log) {
   }
 }
 
-async function handleMints(logs) {
+async function handleMints(logs, tries = 0) {
   // one candidate per contract per batch, first mint wins
   const seen = new Map();
   for (const l of logs) {
@@ -554,26 +579,57 @@ async function handleMints(logs) {
   }
   await eachLimit([...seen], 6, async ([a, l]) => {
     const block = parseInt(l.blockNumber, 16);
-    const code = await rpc('eth_getCode', [a, hex(block - 1)], { wide: true }).catch(() => null);
-    if (code === null) return; // try again next time it mints
+    let code;
+    try {
+      code = await rpc('eth_getCode', [a, hex(block - 1)], { wide: true });
+    } catch (e) {
+      retryLater('mint', l, e, tries + 1);
+      return;
+    }
     if (code !== '0x') {
       knownOld.add(a);
       return;
     }
-    await discoverToken(a, block, { txHash: l.transactionHash }).catch((e) => console.warn('discover failed', a, e.message));
+    await discoverToken(a, block, { txHash: l.transactionHash }).catch((e) => {
+      if (!retryLater('mint', l, e, tries + 1)) console.warn('discover failed', a, e.message);
+    });
   });
 }
 
-/** Flag copy-paste tokens: 3+ tokens with the same symbol from the same launcher. */
-function markRepeats() {
+/**
+ * Flag spam. Copy-paste tokens: 3+ tokens with the same symbol from the same launcher. Bot farms: launchers
+ * or wallets that mass-deploy tokens that never trade (shared/spam.js). The farm flag is cleared again when
+ * a token shows real activity, so it reappears in the feed and can be pinned.
+ */
+function markSpam() {
+  const all = allTokens();
   const groups = new Map();
-  for (const t of allTokens()) {
+  for (const t of all) {
     if (t.sim || !t.symbol || t.launchpad === 'nadfun') continue;
     const k = t.launchpad + ':' + t.symbol;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
   for (const list of groups.values()) if (list.length >= 3) for (const t of list) if (!t.repeat) upsertToken({ address: t.address, repeat: true });
+  const found = findFarms(all);
+  farms = found.farms;
+  for (const t of all) {
+    const f = found.flagged.has(t.address);
+    if (!!t.farm !== f) upsertToken({ address: t.address, farm: f });
+  }
+}
+
+/** Retry logs that failed on a transient error. A few per tick, so a backlog can't stall the head loop. */
+async function retryFailed() {
+  for (const r of retryQueue.splice(0, 40)) {
+    if (r.kind === 'mint') {
+      await handleMints([r.log], r.tries); // re-queues itself on another transient failure
+      continue;
+    }
+    await handleLifecycle(r.log).catch((e) => {
+      if (!retryLater('life', r.log, e, r.tries + 1)) console.warn('[chain] lifecycle gave up', r.log.topics[0].slice(0, 10), r.log.address, e.message);
+    });
+  }
 }
 
 // ---------- backfill + live loop ----------
@@ -601,7 +657,10 @@ async function backfill() {
   // Tokens first seen in a new pool: look them up in parallel too (bot farms launch dozens an hour). The
   // ordered pass below then finds them known and only applies pool status, exactly as it would have.
   await eachLimit(firstPools(life), 6, ([token, block, venue]) => discoverFromPool(token, block, venue).catch((e) => console.warn('[chain] pool token', token, e.message)));
-  for (const l of life) await handleLifecycle(l).catch((e) => console.warn('[chain] lifecycle', l.topics[0].slice(0, 10), l.address, e.message));
+  for (const l of life)
+    await handleLifecycle(l).catch((e) => {
+      if (!retryLater('life', l, e)) console.warn('[chain] lifecycle', l.topics[0].slice(0, 10), l.address, e.message);
+    });
   console.log(`[chain] ${life.length} launch/pool events in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
   // trades on the 0xd674 curves found above (volume and buy/sell counts; reserves were just read)
@@ -641,7 +700,7 @@ async function backfill() {
   while (await tracker.catchUp(cursor).catch((e) => console.warn('[holders] replay paused:', e.message))) {}
   console.log(`[chain] holder replay for ${tracker.tokens.size} tokens in ${((Date.now() - t2) / 1000).toFixed(1)}s`);
   for (const a of tracker.tokens.keys()) if (tracker.isLive(a)) upsertToken({ address: a, holders: tracker.count(a), topHolderShare: tracker.topShare(a) });
-  markRepeats();
+  markSpam();
   setWarming(false);
 }
 
@@ -664,7 +723,10 @@ async function tick() {
     ]);
     transfers = tr;
     life.sort(byPosition);
-    for (const l of life) await handleLifecycle(l).catch((e) => console.warn('[chain] lifecycle', l.topics[0].slice(0, 10), l.address, e.message));
+    for (const l of life)
+      await handleLifecycle(l).catch((e) => {
+        if (!retryLater('life', l, e)) console.warn('[chain] lifecycle', l.topics[0].slice(0, 10), l.address, e.message);
+      });
     // curves launched in this range were not in the query yet: fetch their first trades (often the creator's buy)
     const newCurves = [...curveOwner.keys()].slice(knownCurves);
     if (newCurves.length) {
@@ -674,6 +736,7 @@ async function tick() {
     if (pendingLaunches.length) await retryLaunches(to);
     if (dirtyCurves.size) await refreshD674();
     await handleMints(mints);
+    if (retryQueue.length) await retryFailed();
   } finally {
     tracker.release(inStep, to, transfers);
   }
@@ -731,6 +794,7 @@ export async function startChain() {
   })();
 
   setInterval(prune, 10 * 60_000).unref();
+  setInterval(markSpam, 30_000).unref();
   setInterval(() => reanchor(cursor).catch(() => {}), 60_000).unref();
   // Repaint curve windows (volumes decay as time passes) every 30 s.
   setInterval(() => {
@@ -754,7 +818,7 @@ export async function startChain() {
 }
 
 export function chainInfo() {
-  return { cursor, head, tracked: tracker.tokens.size, curves: curves.size, mon: monUsd() };
+  return { cursor, head, tracked: tracker.tokens.size, curves: curves.size, mon: monUsd(), retrying: retryQueue.length, farms: farms.size };
 }
 
 export { allTokens };

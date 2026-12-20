@@ -5,6 +5,15 @@ import { Limiter, getJson } from './limiter.js';
 const BASE = 'https://api.dexscreener.com';
 export const CHAIN = 'monad';
 const fast = new Limiter(240); // stay under 300/min
+
+// The API's fields are untrusted: numbers must be finite numbers, labels short strings, so a malformed or
+// hostile answer can't put objects, huge strings or NaN into token records that every visitor receives.
+const n = (x) => {
+  const v = typeof x === 'string' ? Number(x) : x;
+  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+};
+const str = (x, max = 64) => (typeof x === 'string' && x ? x.slice(0, max) : undefined);
+const SOCIAL_KEYS = new Set(['twitter', 'telegram', 'discord', 'website', 'tiktok', 'instagram', 'youtube', 'reddit']);
 const slow = new Limiter(50); // stay under 60/min
 
 /**
@@ -27,16 +36,16 @@ export async function fetchTokens(addresses) {
   for (const [a, list] of byToken) {
     list.sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0));
     const top = list[0];
-    const sum = (f) => list.reduce((acc, p) => acc + (f(p) ?? 0), 0);
+    const sum = (f) => list.reduce((acc, p) => acc + (n(f(p)) ?? 0), 0);
     const info = list.find((p) => p.info)?.info;
     const socials = {};
-    for (const s of info?.socials ?? []) if (s.type && s.url) socials[s.type] = s.url;
-    const site = info?.websites?.[0]?.url;
+    for (const s of Array.isArray(info?.socials) ? info.socials : []) if (SOCIAL_KEYS.has(s?.type) && str(s.url, 300)) socials[s.type] = str(s.url, 300);
+    const site = str(Array.isArray(info?.websites) ? info.websites[0]?.url : undefined, 300);
     if (site) socials.website = site;
     out.set(a, {
-      priceUsd: top.priceUsd != null ? Number(top.priceUsd) : undefined,
-      mcapUsd: top.marketCap ?? top.fdv,
-      fdvUsd: top.fdv,
+      priceUsd: n(top.priceUsd),
+      mcapUsd: n(top.marketCap) ?? n(top.fdv),
+      fdvUsd: n(top.fdv),
       liquidityUsd: sum((p) => p.liquidity?.usd),
       vol: { m5: sum((p) => p.volume?.m5), h1: sum((p) => p.volume?.h1), h6: sum((p) => p.volume?.h6), h24: sum((p) => p.volume?.h24) },
       txns: {
@@ -44,13 +53,13 @@ export async function fetchTokens(addresses) {
         h1: { buys: sum((p) => p.txns?.h1?.buys), sells: sum((p) => p.txns?.h1?.sells) },
         h24: { buys: sum((p) => p.txns?.h24?.buys), sells: sum((p) => p.txns?.h24?.sells) },
       },
-      priceChange: top.priceChange,
-      pair: top.pairAddress,
-      dexId: top.dexId,
-      pairCreatedAt: top.pairCreatedAt,
-      image: info?.imageUrl || undefined,
+      priceChange: top.priceChange && typeof top.priceChange === 'object' ? Object.fromEntries(['m5', 'h1', 'h6', 'h24'].map((k) => [k, n(top.priceChange[k])]).filter(([, v]) => v !== undefined)) : undefined,
+      pair: str(top.pairAddress, 80),
+      dexId: str(top.dexId, 48),
+      pairCreatedAt: n(top.pairCreatedAt),
+      image: str(info?.imageUrl, 500),
       socials: Object.keys(socials).length ? socials : undefined,
-      boosts: top.boosts?.active || undefined,
+      boosts: n(top.boosts?.active) || undefined,
       dsUpdatedAt: Date.now(),
     });
   }
@@ -64,7 +73,7 @@ export async function fetchPaid(address) {
   const orders = Array.isArray(res) ? res : res?.orders ?? [];
   const approved = orders.filter((o) => o.status === 'approved');
   const profile = approved.find((o) => o.type === 'tokenProfile') || approved[0];
-  return profile ? { kind: profile.type, ts: profile.paymentTimestamp || Date.now(), all: approved.map((o) => o.type) } : null;
+  return profile ? { kind: str(profile.type, 32), ts: n(profile.paymentTimestamp) || Date.now(), all: approved.map((o) => str(o.type, 32)).filter(Boolean).slice(0, 10) } : null;
 }
 
 /** Latest token profiles across chains (a paid profile appears here soon after payment). */

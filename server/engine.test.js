@@ -75,3 +75,33 @@ test('server bookkeeping fields are not sent to browsers', async () => {
   assert.equal('dsUpdatedAt' in p || 'gtUpdatedAt' in p || 'updatedAt' in p, false);
   assert.equal(p.holders10m, 0);
 });
+
+test('the snapshot keeps real tokens even when bot farms launch far more', async () => {
+  const { snapshot } = await import('./engine.js');
+  const now = Date.now();
+  const real = addr(900);
+  upsertToken({ address: real, name: 'Real', symbol: 'REAL', createdAt: now - 3 * 3600_000 });
+  for (let i = 0; i < 800; i++) upsertToken({ address: addr(1000 + i), name: 'Bot', symbol: `B${i}`, createdAt: now - i * 1000, farm: true });
+  const s = snapshot();
+  assert.ok(s.tokens.some((t) => t.address === real));
+  assert.ok(s.tokens.filter((t) => t.farm).length <= 150);
+});
+
+test('pruning drops old tokens, and pins that have gone stale with them', async () => {
+  const { prune, getToken, isPinned, reevaluateAll } = await import('./engine.js');
+  const { updateSettings } = await import('./settings.js');
+  updateSettings({ smart: { enabled: false }, filters: { mcap: { enabled: true, min: 100 }, volume: { enabled: false }, holders: { enabled: false }, poolLiquidity: { enabled: false }, curveRaised: { enabled: false } } });
+  const now = Date.now();
+  const old = addr(2001);
+  const oldPinned = addr(2002);
+  upsertToken({ address: old, name: 'Old', symbol: 'OLD', createdAt: now - 50 * 3600_000, mcapUsd: 1 });
+  upsertToken({ address: oldPinned, name: 'Pin', symbol: 'PIN', createdAt: now - 50 * 3600_000, mcapUsd: 5000 });
+  reevaluateAll();
+  assert.equal(isPinned(oldPinned), true);
+  prune(now);
+  assert.equal(getToken(old), undefined);
+  assert.ok(getToken(oldPinned)); // pinned and matched just now: kept
+  prune(now + 8 * 24 * 3600_000); // a week later without matching: gone, pin included
+  assert.equal(getToken(oldPinned), undefined);
+  assert.equal(isPinned(oldPinned), false);
+});

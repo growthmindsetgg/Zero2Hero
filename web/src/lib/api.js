@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef } from 'react';
+import { isSpam } from '../../../shared/spam.js';
 
 const initial = {
   connected: false,
@@ -16,6 +17,34 @@ const initial = {
 };
 
 const MAX_TOKENS = 1500;
+
+/** Insert `addr` into `order` (newest first) by its token's createdAt. */
+function insertByAge(order, tokens, addr) {
+  const at = tokens[addr].createdAt ?? 0;
+  let lo = 0;
+  let hi = order.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((tokens[order[mid]]?.createdAt ?? 0) > at) lo = mid + 1;
+    else hi = mid;
+  }
+  order.splice(lo, 0, addr);
+}
+
+/** Keep at most MAX_TOKENS, dropping the oldest copy-paste / bot-farm tokens first, then the oldest. */
+function trim(order, tokens) {
+  let over = order.length - MAX_TOKENS;
+  if (over <= 0) return order;
+  const drop = new Set();
+  for (let i = order.length - 1; i >= 0 && drop.size < over; i--) if (isSpam(tokens[order[i]] ?? {})) drop.add(order[i]);
+  over -= drop.size;
+  for (let i = order.length - 1; i >= 0 && over > 0; i--) if (!drop.has(order[i])) {
+    drop.add(order[i]);
+    over--;
+  }
+  for (const a of drop) delete tokens[a];
+  return order.filter((a) => !drop.has(a));
+}
 
 function reducer(s, a) {
   switch (a.type) {
@@ -42,21 +71,23 @@ function reducer(s, a) {
     }
     case 'launch': {
       if (s.tokens[a.data.address]) return s;
-      const order = [a.data.address, ...s.order];
       const tokens = { ...s.tokens, [a.data.address]: a.data };
-      if (order.length > MAX_TOKENS) {
-        for (const addr of order.splice(MAX_TOKENS)) delete tokens[addr];
-      }
-      return { ...s, tokens, order };
+      const order = s.order.slice();
+      insertByAge(order, tokens, a.data.address);
+      return { ...s, tokens, order: trim(order, tokens) };
     }
     case 'tokens': {
       const tokens = { ...s.tokens };
-      let order = s.order;
+      let order = null;
       for (const t of a.data) {
-        if (!tokens[t.address]) order = [t.address, ...order];
-        tokens[t.address] = t;
+        // A token that wasn't in the snapshot (an older one whose price just moved) goes where its age puts
+        // it, not to the top of the feed.
+        if (!tokens[t.address]) {
+          tokens[t.address] = t;
+          insertByAge((order ??= s.order.slice()), tokens, t.address);
+        } else tokens[t.address] = t;
       }
-      return { ...s, tokens, order };
+      return { ...s, tokens, order: order ? trim(order, tokens) : s.order };
     }
     case 'event':
       return { ...s, events: [a.data, ...s.events].slice(0, 120) };

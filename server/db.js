@@ -12,6 +12,7 @@ export const db = new DatabaseSync(DB_PATH);
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = NORMAL;
+  PRAGMA busy_timeout = 3000; -- a second process on the same file waits briefly instead of failing at once
 
   CREATE TABLE IF NOT EXISTS tokens (
     address      TEXT PRIMARY KEY,
@@ -47,6 +48,7 @@ const q = {
   upsertToken: db.prepare(`INSERT INTO tokens(address, data, created_at, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(address) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`),
   recentTokens: db.prepare(`SELECT data FROM tokens WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?`),
+  tokenByAddress: db.prepare(`SELECT data FROM tokens WHERE address = ?`),
   insertEvent: db.prepare(`INSERT OR IGNORE INTO events(type, token, data, ts) VALUES (?, ?, ?, ?)`),
   recentEvents: db.prepare(`SELECT id, type, token, data, ts FROM events ORDER BY ts DESC LIMIT ?`),
   upsertHit: db.prepare(`INSERT INTO hits(token, data, updated_at) VALUES (?, ?, ?)
@@ -55,7 +57,9 @@ const q = {
   deleteHit: db.prepare(`DELETE FROM hits WHERE token = ?`),
   getKv: db.prepare(`SELECT value FROM kv WHERE key = ?`),
   setKv: db.prepare(`INSERT INTO kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`),
-  pruneTokens: db.prepare(`DELETE FROM tokens WHERE created_at < ?`),
+  // tokens still pinned are kept (engine.prune drops their hit first, once it has gone stale)
+  pruneTokens: db.prepare(`DELETE FROM tokens WHERE created_at < ? AND address NOT IN (SELECT token FROM hits)`),
+  pruneHits: db.prepare(`DELETE FROM hits WHERE token NOT IN (SELECT address FROM tokens)`),
   pruneEvents: db.prepare(`DELETE FROM events WHERE ts < ?`),
 };
 
@@ -65,6 +69,10 @@ export const store = {
   },
   loadTokens(sinceMs, limit = 5000) {
     return q.recentTokens.all(sinceMs, limit).map((r) => JSON.parse(r.data));
+  },
+  loadToken(address) {
+    const row = q.tokenByAddress.get(address);
+    return row ? JSON.parse(row.data) : null;
   },
   /** Returns true if this event is new (one-shot event types are deduplicated). */
   addEvent(type, token, data, ts = Date.now()) {
@@ -92,6 +100,7 @@ export const store = {
   },
   prune(olderThanMs) {
     q.pruneTokens.run(olderThanMs);
+    q.pruneHits.run(); // hit rows whose token is gone would otherwise stay forever
     q.pruneEvents.run(olderThanMs);
   },
 };

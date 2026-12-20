@@ -3,7 +3,7 @@
 // rules the server uses (shared/hits.js), so a public visitor can never change anyone else's radar.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, applySettings } from '../../../shared/settings.js';
-import { nextHit, markSeen, markDismissed } from '../../../shared/hits.js';
+import { nextHit, markSeen, markDismissed, sanitizeHits } from '../../../shared/hits.js';
 
 const SETTINGS_KEY = 'monking.settings.v1';
 const HITS_KEY = 'monking.hits.v1';
@@ -59,10 +59,8 @@ export function useLocalSettings() {
   return { settings, save, reset };
 }
 
-function loadHits() {
-  const stored = read(HITS_KEY, {});
-  return new Map(Object.entries(stored && typeof stored === 'object' ? stored : {}));
-}
+// Stored hits can be corrupt (hand-edited, an older version, a half-written value): bad records are dropped.
+const loadHits = () => sanitizeHits(read(HITS_KEY, {}), MAX_HITS);
 
 /**
  * Pinned hits for this visitor. Re-checks a token whenever the server sends a new version of it, every token

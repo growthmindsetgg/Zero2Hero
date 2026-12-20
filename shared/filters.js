@@ -5,6 +5,8 @@
 //   map it on a log scale so 1x -> 0 and `fullAt`x (default 10x) -> 1, cap at 1, then average.
 //   Just clearing every filter scores ~0; ten times every filter scores 100.
 
+import { isSpam } from './spam.js';
+
 const MIN = 60_000;
 
 export function volumeIn(token, window) {
@@ -52,7 +54,7 @@ export function checkFilters(token, settings, now = Date.now()) {
   const liqOk =
     (!f.poolLiquidity.enabled || !onDex || (token.liquidityUsd ?? 0) >= f.poolLiquidity.min) &&
     (!f.curveRaised.enabled || !onCurve || (token.liquidityUsd ?? 0) >= f.curveRaised.min);
-  const repeatOk = !f.hideRepeats || !token.repeat;
+  const repeatOk = !f.hideRepeats || !isSpam(token); // copy-paste repeats and bot-farm tokens (shared/spam.js)
 
   let pass = false;
   if (checks.length && ageOk && padOk && liqOk && repeatOk) {

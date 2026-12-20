@@ -2,6 +2,7 @@ import { memo, useMemo, useState } from 'react';
 import { Age, Avatar, CopyAddress, Links, PadBadge, Price, StatusPill } from './bits.jsx';
 import { num, usd } from '../lib/format.js';
 import { useClock } from '../lib/clock.js';
+import { isSpam } from '../../../shared/spam.js';
 
 const TABS = [
   { id: 'all', label: 'All launches', test: () => true },
@@ -86,16 +87,17 @@ export function Feed({ tokens, order, hits, launchpads }) {
   const [limit, setLimit] = useState(PAGE);
   const [showRepeats, setShowRepeats] = useState(false);
 
+  // Tab counts match what the tabs show: hidden copy-paste and bot-farm tokens aren't counted.
   const counts = useMemo(() => {
     const c = {};
     for (const T of TABS) c[T.id] = 0;
     for (const a of order) {
       const t = tokens[a];
-      if (!t) continue;
+      if (!t || (!showRepeats && isSpam(t))) continue;
       for (const T of TABS) if (T.test(t)) c[T.id]++;
     }
     return c;
-  }, [tokens, order]);
+  }, [tokens, order, showRepeats]);
 
   const rows = useMemo(() => {
     const T = TABS.find((x) => x.id === tab);
@@ -105,7 +107,7 @@ export function Feed({ tokens, order, hits, launchpads }) {
       const t = tokens[a];
       if (!t || !T.test(t)) continue;
       if (pad && t.launchpad !== pad) continue;
-      if (t.repeat && !showRepeats) continue;
+      if (!showRepeats && isSpam(t)) continue;
       if (needle && !(t.name?.toLowerCase().includes(needle) || t.symbol?.toLowerCase().includes(needle) || t.address.includes(needle))) continue;
       out.push(t);
     }
@@ -114,7 +116,7 @@ export function Feed({ tokens, order, hits, launchpads }) {
     if (tab === 'paid') out.sort((x, y) => (y.dexPaidAt ?? 0) - (x.dexPaidAt ?? 0));
     return out;
   }, [tokens, order, tab, pad, q, showRepeats]);
-  const repeats = useMemo(() => order.reduce((n, a) => n + (tokens[a]?.repeat ? 1 : 0), 0), [tokens, order]);
+  const repeats = useMemo(() => order.reduce((n, a) => n + (tokens[a] && isSpam(tokens[a]) ? 1 : 0), 0), [tokens, order]);
 
   const padIds = Object.keys(launchpads);
 
@@ -143,8 +145,8 @@ export function Feed({ tokens, order, hits, launchpads }) {
             </select>
           )}
           {repeats > 0 && (
-            <label className="repeat-toggle" title="Tokens a contract has minted 3 or more times with the same symbol">
-              <input type="checkbox" checked={showRepeats} onChange={(e) => setShowRepeats(e.target.checked)} /> Show {repeats} copy-paste
+            <label className="repeat-toggle" title="Copy-paste tokens (same launcher and symbol 3 or more times) and bot farms (a contract or wallet mass-deploying tokens nobody trades). A farm token that gets real holders or volume shows again by itself.">
+              <input type="checkbox" checked={showRepeats} onChange={(e) => setShowRepeats(e.target.checked)} /> Show {repeats} bot / copy-paste
             </label>
           )}
           <input type="search" placeholder="Name, symbol or address" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tokens" />
@@ -187,7 +189,7 @@ export function Feed({ tokens, order, hits, launchpads }) {
             ))}
           </tbody>
         </table>
-        {rows.length === 0 && <p className="feed-empty">{order.length ? 'No tokens match this view. Clear the search or pick another tab.' : 'Waiting for the first launch. New tokens appear here the moment they are deployed.'}</p>}
+        {rows.length === 0 && <p className="feed-empty">{order.length ? (!showRepeats && repeats > 0 && tab === 'all' && !pad && !q.trim() ? `Only bot-farm and copy-paste launches right now. Tick "Show ${repeats} bot / copy-paste" to see them.` : 'No tokens match this view. Clear the search or pick another tab.') : 'Waiting for the first launch. New tokens appear here the moment they are deployed.'}</p>}
         {rows.length > limit && (
           <button type="button" className="btn btn-ghost more" onClick={() => setLimit((l) => l + PAGE)}>
             Show {Math.min(PAGE, rows.length - limit)} more of {rows.length - limit}

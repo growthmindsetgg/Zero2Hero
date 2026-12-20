@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS = {
     maxAgeMin: { enabled: false, value: 1440 }, // only tokens younger than this
     poolLiquidity: { enabled: true, min: 1000 }, // DEX-traded tokens need this much pool liquidity, so dust pools can't fake a market cap
     curveRaised: { enabled: true, min: 500 }, // bonding-curve tokens need this much raised (USD), so bot churn on an empty curve can't pin them
-    hideRepeats: true, // skip copy-paste tokens (same launcher, same symbol, 3+ times)
+    hideRepeats: true, // skip copy-paste tokens (same launcher, same symbol, 3+ times) and bot-farm tokens (shared/spam.js)
     launchpads: [], // empty = all launchpads
   },
   // "Zero2Hero logic": situational signals that pin a token even if it misses your filters.

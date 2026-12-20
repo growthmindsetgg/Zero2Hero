@@ -35,7 +35,8 @@ export async function fetchGecko(addresses) {
         h24: { buys: sum((p) => p.transactions?.h24?.buys), sells: sum((p) => p.transactions?.h24?.sells) },
       },
       pairCreatedAt: top?.attributes?.pool_created_at ? Date.parse(top.attributes.pool_created_at) : undefined,
-      dexLabel: DEX_LABEL[dexId] ?? dexId,
+      // own keys only: a dex id like "__proto__" must not turn the label into an object (React can't render it)
+      dexLabel: typeof dexId === 'string' ? (Object.hasOwn(DEX_LABEL, dexId) ? DEX_LABEL[dexId] : dexId.slice(0, 48)) : undefined,
       marketSource: 'GeckoTerminal',
       gtUpdatedAt: Date.now(),
     });

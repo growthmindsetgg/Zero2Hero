@@ -6,10 +6,15 @@ import { store } from './db.js';
 import { getSettings } from './settings.js';
 import { holderGain } from '../shared/filters.js';
 import { nextHit, markSeen, markDismissed } from '../shared/hits.js';
+import { isSpam } from '../shared/spam.js';
 
 const KEEP_MS = 48 * 3600_000; // how long tokens stay in memory / the feed
 const HOLDER_HISTORY_MS = 60 * 60_000;
 const SNAPSHOT_TOKENS = 600;
+// Copy-paste and bot-farm tokens (hidden by default) get their own, smaller share of the snapshot. Bot farms
+// launch ~1000 tokens a day, so "the 600 newest" was a day of spam and pushed every real token out of it.
+const SNAPSHOT_SPAM = 150;
+const HIT_KEEP_MS = 7 * 24 * 3600_000; // a pinned token is kept this long after it last matched, then pruned
 
 const tokens = new Map(); // address(lowercase) -> token
 const hits = new Map(); // address -> hit
@@ -32,7 +37,16 @@ for (const t of store.loadTokens(Date.now() - KEEP_MS)) {
   tokens.set(t.address, t);
   lastSaved.set(t.address, JSON.stringify(t));
 }
-for (const h of store.loadHits()) if (tokens.has(h.token)) hits.set(h.token, h);
+for (const h of store.loadHits()) {
+  // a pinned token older than the window is still in the database (store.prune keeps it): load it too
+  if (!tokens.has(h.token)) {
+    const t = store.loadToken(h.token);
+    if (!t) continue;
+    tokens.set(t.address, t);
+    lastSaved.set(t.address, JSON.stringify(t));
+  }
+  hits.set(h.token, h);
+}
 
 // Browsers get the holder history too (at most an hour of samples): the "Holder rush" signal needs it.
 // Server-side bookkeeping (when a token was last refreshed) is not sent: the page never uses it.
@@ -75,7 +89,7 @@ export function upsertToken(partial) {
   }
   dirty.add(address);
   if (isNew) {
-    store.addEvent('launch', address, { launchpad: t.launchpad, name: t.name, symbol: t.symbol }, t.createdAt);
+    dbSafe(() => store.addEvent('launch', address, { launchpad: t.launchpad, name: t.name, symbol: t.symbol }, t.createdAt));
     const pub = publicToken(t, now);
     lastSent.set(address, JSON.stringify(pub)); // the next flush only re-sends it if something changes
     bus.emit('sse', { type: 'launch', data: pub });
@@ -145,9 +159,25 @@ export function getStatus() {
 
 // ---- hits ----
 
+// A database error (disk full, locked by a second copy of the server) must not take the server down or stop the
+// live feed: log it (once a minute at most) and keep going in memory. The next change retries the write.
+let lastDbError = 0;
+function dbSafe(fn) {
+  try {
+    fn();
+    return true;
+  } catch (e) {
+    if (Date.now() - lastDbError > 60_000) {
+      lastDbError = Date.now();
+      console.error('[db] write failed:', e.message);
+    }
+    return false;
+  }
+}
+
 function saveHit(h) {
   hits.set(h.token, h);
-  store.saveHit(h);
+  dbSafe(() => store.saveHit(h));
 }
 
 function evaluateToken(t, settings, now, quiet = false) {
@@ -185,7 +215,7 @@ export function dismissHit(address) {
 export function clearDismissed() {
   for (const h of hits.values()) if (h.dismissed) {
     hits.delete(h.token);
-    store.deleteHit(h.token);
+    dbSafe(() => store.deleteHit(h.token));
   }
 }
 
@@ -206,10 +236,7 @@ function flush(quiet = false) {
     if (!t) continue;
     evaluateToken(t, settings, now, quiet || warming);
     const saved = JSON.stringify(t);
-    if (lastSaved.get(a) !== saved) {
-      store.saveToken(t);
-      lastSaved.set(a, saved);
-    }
+    if (lastSaved.get(a) !== saved && dbSafe(() => store.saveToken(t))) lastSaved.set(a, saved);
     const pub = publicToken(t, now);
     const sent = JSON.stringify(pub);
     if (lastSent.get(a) !== sent) {
@@ -230,20 +257,36 @@ setInterval(() => {
   for (const t of tokens.values()) if (t.createdAt >= cutoff || hits.has(t.address)) dirty.add(t.address);
 }, 30_000).unref();
 
-// Prune old tokens.
-setInterval(() => {
-  const cutoff = Date.now() - KEEP_MS;
-  for (const [a, t] of tokens)
-    if (t.createdAt < cutoff && !hits.has(a)) {
-      tokens.delete(a);
-      lastSent.delete(a);
-      lastSaved.delete(a);
+// Prune old tokens. A pinned token outlives the window until it has not matched for HIT_KEEP_MS, so
+// pins can't keep tokens (and their holder tracking) in memory, and in every snapshot, forever.
+export function prune(now = Date.now()) {
+  const cutoff = now - KEEP_MS;
+  for (const [a, t] of tokens) {
+    if (t.createdAt >= cutoff) continue;
+    const h = hits.get(a);
+    if (h && (h.lastHitAt ?? h.firstHitAt ?? 0) >= now - HIT_KEEP_MS) continue;
+    tokens.delete(a);
+    lastSent.delete(a);
+    lastSaved.delete(a);
+    dirty.delete(a);
+    if (h) {
+      hits.delete(a);
+      dbSafe(() => store.deleteHit(a));
     }
-  store.prune(cutoff - 24 * 3600_000);
-}, 10 * 60_000).unref();
+  }
+  dbSafe(() => store.prune(cutoff - 24 * 3600_000));
+}
+setInterval(() => prune(), 10 * 60_000).unref();
 
 export function snapshot() {
-  const list = [...tokens.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, SNAPSHOT_TOKENS);
+  const sorted = [...tokens.values()].sort((a, b) => b.createdAt - a.createdAt);
+  const list = [];
+  let real = 0;
+  let spam = 0;
+  for (const t of sorted) {
+    if (isSpam(t) ? spam++ < SNAPSHOT_SPAM : real++ < SNAPSHOT_TOKENS) list.push(t);
+    if (real >= SNAPSHOT_TOKENS && spam >= SNAPSHOT_SPAM) break;
+  }
   // Make sure every pinned token is included even if it is older than the feed window.
   const inList = new Set(list.map((t) => t.address));
   for (const a of hits.keys()) if (!inList.has(a) && tokens.has(a)) list.push(tokens.get(a));

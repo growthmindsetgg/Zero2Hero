@@ -4,24 +4,40 @@ import { useClock } from '../lib/clock.js';
 
 export const EXPLORER = 'https://monadscan.com';
 
+/**
+ * Token names, images and links come from chain data and third-party APIs. Only plain https URLs are ever
+ * used as a link or image (never javascript:, data: or http:), whatever the server sent.
+ */
+export function safeUrl(u) {
+  if (typeof u !== 'string' || u.length > 2048) return null;
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' ? x.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function links(t, launchpads) {
   const pad = launchpads?.[t.launchpad];
+  const a = encodeURIComponent(t.address);
   return {
-    pad: pad?.url ? pad.url.replace('{address}', t.address) : null,
-    dex: `https://dexscreener.com/monad/${t.address}`,
-    explorer: `${EXPLORER}/token/${t.address}`,
+    pad: typeof pad?.url === 'string' ? safeUrl(pad.url.replace('{address}', a)) : null,
+    dex: `https://dexscreener.com/monad/${a}`,
+    explorer: `${EXPLORER}/token/${a}`,
   };
 }
 
 export const Avatar = memo(function Avatar({ token, size = 32 }) {
   const [broken, setBroken] = useState(false);
   const hue = hueOf(token.address);
-  if (token.image && !broken) {
-    return <img className="avatar" src={token.image} width={size} height={size} alt="" loading="lazy" onError={() => setBroken(true)} />;
+  const src = safeUrl(token.image);
+  if (src && !broken) {
+    return <img className="avatar" src={src} width={size} height={size} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />;
   }
   return (
     <span className="avatar avatar-id" style={{ '--h': hue, width: size, height: size, fontSize: size * 0.42 }} aria-hidden="true">
-      {(token.symbol || token.name || '?').slice(0, 1).toUpperCase()}
+      {String(token.symbol || token.name || '?').slice(0, 1).toUpperCase()}
     </span>
   );
 });

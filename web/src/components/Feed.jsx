@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
-import { Avatar, CopyAddress, Links, PadBadge, Price, StatusPill } from './bits.jsx';
-import { age, num, usd } from '../lib/format.js';
+import { Age, Avatar, CopyAddress, Links, PadBadge, Price, StatusPill } from './bits.jsx';
+import { num, usd } from '../lib/format.js';
+import { useClock } from '../lib/clock.js';
 
 const TABS = [
   { id: 'all', label: 'All launches', test: () => true },
@@ -12,7 +13,12 @@ const TABS = [
 
 const PAGE = 150;
 
-const Row = memo(function Row({ t, now, launchpads, pinned, fresh }) {
+const FRESH_MS = 20_000; // a new row is highlighted for this long
+
+// Rows re-render only when their token, its pinned state or the launchpad list changes. The age cell and the
+// "fresh" highlight follow the clock on their own.
+const Row = memo(function Row({ t, launchpads, pinned }) {
+  const fresh = useClock((now) => now - t.createdAt < FRESH_MS);
   const b = t.txns?.h1?.buys ?? 0;
   const s = t.txns?.h1?.sells ?? 0;
   return (
@@ -55,7 +61,9 @@ const Row = memo(function Row({ t, now, launchpads, pinned, fresh }) {
           '–'
         )}
       </td>
-      <td className="n age">{age(t.createdAt, now)}</td>
+      <td className="n age">
+        <Age ms={t.createdAt} />
+      </td>
       <td>
         <Links token={t} launchpads={launchpads} />
       </td>
@@ -63,7 +71,7 @@ const Row = memo(function Row({ t, now, launchpads, pinned, fresh }) {
   );
 });
 
-export function Feed({ tokens, order, hits, now, launchpads }) {
+export function Feed({ tokens, order, hits, launchpads }) {
   const [tab, setTab] = useState('all');
   const [pad, setPad] = useState('');
   const [q, setQ] = useState('');
@@ -154,7 +162,7 @@ export function Feed({ tokens, order, hits, now, launchpads }) {
           </thead>
           <tbody>
             {rows.slice(0, limit).map((t) => (
-              <Row key={t.address} t={t} now={now} launchpads={launchpads} pinned={!!hits[t.address] && !hits[t.address].dismissed} fresh={now - t.createdAt < 20_000} />
+              <Row key={t.address} t={t} launchpads={launchpads} pinned={!!hits[t.address] && !hits[t.address].dismissed} />
             ))}
           </tbody>
         </table>

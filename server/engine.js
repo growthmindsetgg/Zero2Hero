@@ -13,7 +13,11 @@ const SNAPSHOT_TOKENS = 600;
 
 const tokens = new Map(); // address(lowercase) -> token
 const hits = new Map(); // address -> hit
-const dirty = new Set();
+const dirty = new Set(); // tokens to re-check on the next flush (sent and saved only if they really changed)
+// What each token looked like when it was last sent to browsers and last saved. Most re-checks (the 30 s age
+// timer, curve repricing, DexScreener refreshes) change nothing, and then nothing is sent or written.
+const lastSent = new Map(); // address -> JSON
+const lastSaved = new Map(); // address -> JSON
 const status = {}; // source name -> { ok, detail, at }
 let warming = false; // true while backfilling history: no popups/alerts
 
@@ -24,12 +28,17 @@ export function setWarming(v) {
 }
 
 // ---- boot from disk ----
-for (const t of store.loadTokens(Date.now() - KEEP_MS)) tokens.set(t.address, t);
+for (const t of store.loadTokens(Date.now() - KEEP_MS)) {
+  tokens.set(t.address, t);
+  lastSaved.set(t.address, JSON.stringify(t));
+}
 for (const h of store.loadHits()) if (tokens.has(h.token)) hits.set(h.token, h);
 
 // Browsers get the holder history too (at most an hour of samples): the "Holder rush" signal needs it.
-export function publicToken(t) {
-  return { ...t, holders10m: holderGain(t, 10) };
+// Server-side bookkeeping (when a token was last refreshed) is not sent: the page never uses it.
+export function publicToken(t, now = Date.now()) {
+  const { dsUpdatedAt, gtUpdatedAt, updatedAt, ...rest } = t; // eslint-disable-line no-unused-vars
+  return { ...rest, holders10m: holderGain(t, 10, now) };
 }
 
 export function getToken(address) {
@@ -64,11 +73,12 @@ export function upsertToken(partial) {
     if (!last || last[1] !== partial.holders || now - last[0] > 60_000) h.push([now, partial.holders]);
     while (h.length && h[0][0] < now - HOLDER_HISTORY_MS) h.shift();
   }
-  t.updatedAt = now;
   dirty.add(address);
   if (isNew) {
     store.addEvent('launch', address, { launchpad: t.launchpad, name: t.name, symbol: t.symbol }, t.createdAt);
-    bus.emit('sse', { type: 'launch', data: publicToken(t) });
+    const pub = publicToken(t, now);
+    lastSent.set(address, JSON.stringify(pub)); // the next flush only re-sends it if something changes
+    bus.emit('sse', { type: 'launch', data: pub });
   }
   return t;
 }
@@ -195,8 +205,17 @@ function flush(quiet = false) {
     const t = tokens.get(a);
     if (!t) continue;
     evaluateToken(t, settings, now, quiet || warming);
-    store.saveToken(t);
-    changed.push(publicToken(t));
+    const saved = JSON.stringify(t);
+    if (lastSaved.get(a) !== saved) {
+      store.saveToken(t);
+      lastSaved.set(a, saved);
+    }
+    const pub = publicToken(t, now);
+    const sent = JSON.stringify(pub);
+    if (lastSent.get(a) !== sent) {
+      changed.push(pub);
+      lastSent.set(a, sent);
+    }
   }
   dirty.clear();
   if (changed.length) bus.emit('sse', { type: 'tokens', data: changed });
@@ -204,7 +223,8 @@ function flush(quiet = false) {
 
 setInterval(() => flush(), 1000).unref();
 
-// Time-based signals (age windows) need periodic re-checks even without new data.
+// Time-based signals (age windows) and "holders in the last 10 min" change with time alone, so young and
+// pinned tokens are re-checked every 30 s. Browsers only hear about the ones whose numbers actually moved.
 setInterval(() => {
   const cutoff = Date.now() - 3 * 3600_000;
   for (const t of tokens.values()) if (t.createdAt >= cutoff || hits.has(t.address)) dirty.add(t.address);
@@ -213,7 +233,12 @@ setInterval(() => {
 // Prune old tokens.
 setInterval(() => {
   const cutoff = Date.now() - KEEP_MS;
-  for (const [a, t] of tokens) if (t.createdAt < cutoff && !hits.has(a)) tokens.delete(a);
+  for (const [a, t] of tokens)
+    if (t.createdAt < cutoff && !hits.has(a)) {
+      tokens.delete(a);
+      lastSent.delete(a);
+      lastSaved.delete(a);
+    }
   store.prune(cutoff - 24 * 3600_000);
 }, 10 * 60_000).unref();
 
@@ -222,11 +247,12 @@ export function snapshot() {
   // Make sure every pinned token is included even if it is older than the feed window.
   const inList = new Set(list.map((t) => t.address));
   for (const a of hits.keys()) if (!inList.has(a) && tokens.has(a)) list.push(tokens.get(a));
+  const now = Date.now();
   return {
-    tokens: list.map(publicToken),
+    tokens: list.map((t) => publicToken(t, now)),
     warming,
     events: store.recentEvents(80).filter((e) => e.type !== 'launch'),
     status,
-    serverTime: Date.now(),
+    serverTime: now,
   };
 }

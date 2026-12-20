@@ -17,16 +17,16 @@ export function scoreSummary(hit) {
  * 0-100 bar under a pinned row, drawn as a heat ladder: the track is split into the D / C / B / A / S bands
  * (tinted cold to gold), the fill shows the score, and the letters under the track mark where each tier starts.
  */
-export function ScoreBar({ hit, discoAt }) {
+export function ScoreBar({ hit, sTierAt }) {
   const score = Math.max(0, Math.min(100, hit.score));
   const bands = [
     ['D', 0],
     ['C', TIER_BANDS.C],
     ['B', TIER_BANDS.B],
     ['A', TIER_BANDS.A],
-    ['S', discoAt],
+    ['S', sTierAt],
   ];
-  const zones = { '--c': `${TIER_BANDS.C}%`, '--b': `${TIER_BANDS.B}%`, '--a': `${TIER_BANDS.A}%`, '--sx': `${discoAt}%` };
+  const zones = { '--c': `${TIER_BANDS.C}%`, '--b': `${TIER_BANDS.B}%`, '--a': `${TIER_BANDS.A}%`, '--sx': `${sTierAt}%` };
   return (
     <div className={`score tier-${hit.tier}`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={score} aria-label={`Score ${score} of 100`}>
       <b className="score-num">{score}</b>
@@ -36,7 +36,7 @@ export function ScoreBar({ hit, discoAt }) {
             <span className="score-shine" />
           </div>
           {bands.slice(1).map(([l, at]) => (
-            <span key={l} className={`score-tick ${l === 'S' ? 'disco-tick' : ''}`} style={{ left: `${at}%` }} title={`${l} tier from ${at}`} />
+            <span key={l} className={`score-tick ${l === 'S' ? 's-tick' : ''}`} style={{ left: `${at}%` }} title={`${l} tier from ${at}`} />
           ))}
         </div>
         <div className="score-scale" aria-hidden="true">

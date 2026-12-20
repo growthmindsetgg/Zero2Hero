@@ -151,17 +151,20 @@ export function evaluate(token, settings, now = Date.now()) {
 }
 
 /**
- * Tier from score: 1 = D, 2 = C, 3 = B, 4 = A, 5 = S.
- * S starts at `sAt` (settings.alerts.discoAt, default 90); A from 75, B from 55, C from 35, D below.
+ * Tiers, from a pinned token's score. Stored as numbers (hit records in browsers and SQLite keep `tier` and
+ * `dismissedTier`, and a higher number means a better tier), shown as letters.
+ *   S: score >= sTierAt (settings.alerts.sTierAt, default 90)    A: 75+    B: 55+    C: 35+    D: below 35
  */
-export const TIER_BANDS = { A: 75, B: 55, C: 35 };
-export const TIER_LETTERS = ['', 'D', 'C', 'B', 'A', 'S'];
-export const S_TIER = 5;
-export function tierFor(score, sAt = 90) {
-  if (score >= sAt) return 5; // S
-  if (score >= TIER_BANDS.A) return 4;
-  if (score >= TIER_BANDS.B) return 3;
-  if (score >= TIER_BANDS.C) return 2;
-  return 1;
+export const TIER = { D: 1, C: 2, B: 3, A: 4, S: 5 };
+export const S_TIER = TIER.S;
+export const TIER_BANDS = { A: 75, B: 55, C: 35 }; // score where each tier below S starts
+export const TIER_LETTERS = ['', 'D', 'C', 'B', 'A', 'S']; // index = tier number
+
+export function tierFor(score, sTierAt = 90) {
+  if (score >= sTierAt) return TIER.S;
+  if (score >= TIER_BANDS.A) return TIER.A;
+  if (score >= TIER_BANDS.B) return TIER.B;
+  if (score >= TIER_BANDS.C) return TIER.C;
+  return TIER.D;
 }
 export const tierLetter = (tier) => TIER_LETTERS[tier] ?? 'D';

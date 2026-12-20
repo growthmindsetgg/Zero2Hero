@@ -11,7 +11,7 @@ import { evaluate, tierFor, S_TIER } from './filters.js';
  */
 export function nextHit(prev, token, settings, now = Date.now()) {
   const r = evaluate(token, settings, now);
-  const tier = tierFor(r.score, settings.alerts.discoAt);
+  const tier = tierFor(r.score, settings.alerts.sTierAt);
   const reasons = { checks: r.checks, signals: r.signals, parts: r.parts };
 
   if (r.hit) {

@@ -152,7 +152,7 @@ scripts/public.mjs  puts the site on the internet through a Cloudflare tunnel
 Open **Filters**, then use **Test alerts** to inject a launch, a filter hit, a B-tier hit, an S-tier hit (siren and 3D celebration), a Zero2Hero pick, a graduation, a migration, or a DEX-paid event. Demo tokens are tagged and never mixed up with real ones. You can do the same from a terminal:
 
 ```powershell
-curl.exe -X POST http://127.0.0.1:8787/api/simulate -d '{\"action\":\"disco\"}'
+curl.exe -X POST http://127.0.0.1:8787/api/simulate -d '{\"action\":\"s_tier\"}'
 ```
 
 Run the unit tests with `npm test`.

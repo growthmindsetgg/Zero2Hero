@@ -9,14 +9,16 @@ const TITLE = {
   hit: 'Cleared your filters',
   hit_upgrade: 'Climbed a tier',
   smart: 'Zero2Hero pick',
-  disco: 'S tier hit!',
+  s_tier: 'S tier hit!',
 };
 
+// `onClose(id)` must be stable (useCallback): the close timer restarts whenever it changes.
 function Toast({ toast, launchpads, onClose, onView }) {
+  const { id, ttl } = toast;
   useEffect(() => {
-    const id = setTimeout(onClose, toast.ttl);
-    return () => clearTimeout(id);
-  }, [toast.ttl, onClose]);
+    const timer = setTimeout(() => onClose(id), ttl);
+    return () => clearTimeout(timer);
+  }, [id, ttl, onClose]);
   const t = toast.token;
   const l = t ? links(t, launchpads) : null;
   return (
@@ -36,7 +38,7 @@ function Toast({ toast, launchpads, onClose, onView }) {
         </p>
         <p className="toast-actions">
           {toast.pinned && (
-            <button type="button" className="link" onClick={onView}>
+            <button type="button" className="link" onClick={() => onView(toast.address)}>
               Show row
             </button>
           )}
@@ -52,21 +54,20 @@ function Toast({ toast, launchpads, onClose, onView }) {
           )}
         </p>
       </div>
-      <button type="button" className="toast-x" onClick={onClose} aria-label="Close notification">
+      <button type="button" className="toast-x" onClick={() => onClose(id)} aria-label="Close notification">
         ×
       </button>
     </li>
   );
 }
 
+const showRow = (addr) => document.getElementById(`hit-${addr}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
 export function Toasts({ toasts, launchpads, onClose }) {
-  const view = (addr) => {
-    document.getElementById(`hit-${addr}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
   return (
     <ol className="toasts" aria-live="polite">
       {toasts.map((t) => (
-        <Toast key={t.id} toast={t} launchpads={launchpads} onClose={() => onClose(t.id)} onView={() => view(t.address)} />
+        <Toast key={t.id} toast={t} launchpads={launchpads} onClose={onClose} onView={showRow} />
       ))}
     </ol>
   );

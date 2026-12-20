@@ -46,7 +46,6 @@ function tone(freq, start, dur, type = 'triangle', gain = 0.12) {
 const PATTERNS = {
   hit: [[660, 0], [880, 0.12]],
   hot: [[660, 0], [880, 0.1], [1100, 0.2]],
-  disco: [[523, 0], [659, 0.08], [784, 0.16], [1047, 0.24], [784, 0.32], [1047, 0.4], [1319, 0.48]],
   graduated: [[784, 0], [1175, 0.14]],
   migrated: [[587, 0], [880, 0.14]],
   dex_paid: [[988, 0], [988, 0.1], [1319, 0.2]],
@@ -55,7 +54,7 @@ const PATTERNS = {
 export function chime(kind) {
   if (!enabled || !ctx) return;
   const p = PATTERNS[kind] || PATTERNS.hit;
-  for (const [f, t] of p) tone(f, t, kind === 'disco' ? 0.22 : 0.3, kind === 'disco' ? 'square' : 'triangle', kind === 'disco' ? 0.06 : 0.12);
+  for (const [f, t] of p) tone(f, t, 0.3, 'triangle', 0.12);
 }
 
 // ---------- S tier: loud siren, then a hype track ----------

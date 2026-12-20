@@ -41,6 +41,18 @@ const NOT_MEME = new Set(
   'MON WMON WETH ETH WSTETH WEETH CBETH CBBTC WBTC BTC BTC.B LBTC SOLVBTC XAUT0 PAXG WSOL SOL SHMON SMON GMON APRMON LVMON EZMON MUBOND APR CAKE'.split(' '),
 );
 const STOCK = /^w?[A-Z0-9]{1,6}x$/; // xStocks: NVDAx, wTSLAx, ...
+// Left out of every leaderboard: MON itself and its wrapped / liquid-staked forms, wrapped and bridged assets
+// (WETH, WBTC, cbBTC, gold) and tokenized stocks. They are the chain's plumbing, not tokens people pick.
+const BASE_ASSET = new Set(
+  'MON WMON SHMON SMON GMON APRMON LVMON EZMON MUBOND WETH ETH WSTETH WEETH CBETH CBBTC WBTC BTC BTC.B LBTC SOLVBTC XAUT0 PAXG WSOL SOL'.split(' '),
+);
+export const isBaseAsset = (sym, name) => {
+  if (typeof sym !== 'string' || !sym) return false;
+  if (BASE_ASSET.has(sym.toUpperCase()) || STOCK.test(sym)) return true;
+  // "Wrapped …", "Coinbase Wrapped BTC", "aPriori Monad LST", "Staked MON": names that say what they are.
+  return typeof name === 'string' && /\b(wrapped|staked|lst)\b/i.test(name);
+};
+const left = (sym, name) => isStable(sym) || isBaseAsset(sym, name);
 export const isMemeSymbol = (sym) => {
   if (typeof sym !== 'string' || !sym) return false;
   if (isStable(sym) || NOT_MEME.has(sym.toUpperCase())) return false;
@@ -103,7 +115,7 @@ export function aggregatePools(cache) {
   const rows = new Map();
   for (const [pool, { pool: a, base: bt }] of cache) {
     const addr = String(bt.address ?? '').toLowerCase();
-    if (!isAddr(addr) || isStable(bt.symbol)) continue;
+    if (!isAddr(addr) || left(bt.symbol, bt.name)) continue;
     const tx = a.transactions?.h24 ?? {};
     const vol = n(a.volume_usd?.h24);
     const r = rows.get(addr) ?? {
@@ -153,7 +165,7 @@ export function mergeOwn(gtRows, ownTokens) {
   const out = new Map();
   for (const r of gtRows.values()) out.set(r.address, { ...r, pools: r.pools.map((p) => p.address) });
   for (const t of ownTokens) {
-    if (t.sim || isSpam(t) || isStable(t.symbol) || !t.symbol) continue;
+    if (t.sim || isSpam(t) || !t.symbol || left(t.symbol, t.name)) continue;
     const buys = n(t.txns?.h24?.buys);
     const sells = n(t.txns?.h24?.sells);
     const vol = n(t.vol?.h24);

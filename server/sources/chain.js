@@ -8,10 +8,11 @@ import { decodeEventLog, encodeFunctionData, decodeFunctionResult, hexToString }
 import { rpc, hex, blockNumber, blockTimestamp, getLogs, HEAD_RANGE } from './rpc.js';
 import { HolderTracker, findCreationBlock } from './holders.js';
 import { ABI, TOPIC, ERC20, NADFUN, D674, D674_CURVE, UNIV4_POOL_MANAGER, FACTORIES, LAUNCHERS, QUOTES, WMON, USDC, USDT0, BLOCKS_PER_HOUR, ZERO } from './monad.js';
-import { upsertToken, recordEvent, getToken, setStatus, setWarming, allTokens, isPinned } from '../engine.js';
+import { upsertToken, recordEvent, getToken, setStatus, setWarming, allTokens, isPinned, pushAlert } from '../engine.js';
 import { registerLaunchpad, ALIASES } from '../launchpads.js';
 import { sleep } from './limiter.js';
-import { findFarms, isFarmToken } from '../../shared/spam.js';
+import { findFarms, isFarmToken, isSpam } from '../../shared/spam.js';
+import { devMoves } from '../../shared/devwatch.js';
 
 const EVENT_HOURS = Number(process.env.BACKFILL_HOURS || 48); // nad.fun + pool events
 const MINT_HOURS = Number(process.env.MINT_BACKFILL_HOURS || 3); // chain-wide new-token scan (heavier)
@@ -778,8 +779,27 @@ async function tick() {
   } finally {
     tracker.release(inStep, to, transfers);
   }
+  if (transfers?.length) watchDevs(transfers);
   cursor = to;
   return safe - cursor > 5; // more to do right away?
+}
+
+// Dev alerts: the creator's wallet buying, selling, or sending the token to another wallet, from the live
+// Transfer logs of tracked tokens (not the history replay). Bot-farm launches and dust tokens are skipped.
+const DEV_MIN_USD = 50;
+function watchDevs(logs) {
+  for (const m of devMoves(logs, (a) => {
+    const t = getToken(a);
+    if (!t?.creator || t.sim || isSpam(t)) return null;
+    const venues = [NADFUN.curve, NADFUN.curveV1, NADFUN.router, NADFUN.routerV1, UNIV4_POOL_MANAGER, t.pool, curves.get(a)?.curve];
+    return { creator: t.creator, venues, supply: tracker.supplyOf(a) };
+  })) {
+    const t = getToken(m.token);
+    const cap = t.fdvUsd || t.mcapUsd || 0;
+    const usd = cap && m.share ? cap * m.share : undefined;
+    if (usd !== undefined && usd < DEV_MIN_USD) continue;
+    pushAlert({ ...m, id: `${m.tx}:${m.kind}:${m.token}`, name: t.name, symbol: t.symbol, image: t.image, usd, ts: Date.now() });
+  }
 }
 
 async function fetchTransfers(addrs, from, to) {

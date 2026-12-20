@@ -87,6 +87,15 @@ export class HolderTracker {
     if (notify) for (const a of touched) this.onChange(a, this.count(a));
   }
 
+  /** Tokens in circulation (sum of positive balances, burn addresses aside), or 0n when unknown. */
+  supplyOf(addr) {
+    const t = this.tokens.get(addr);
+    if (!t?.live) return 0n;
+    let s = 0n;
+    for (const [a, v] of t.balances) if (v > 0n && a !== ZERO && a !== DEAD) s += v;
+    return s;
+  }
+
   /** Addresses in step with the poller for range starting at `from`. Marks them in flight. */
   takeInStep(from) {
     const out = [];

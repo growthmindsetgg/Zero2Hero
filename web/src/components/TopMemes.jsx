@@ -1,0 +1,115 @@
+import { memo, useState } from 'react';
+import { Avatar, PadBadge, Age, links } from './bits.jsx';
+import { usd, num } from '../lib/format.js';
+import { useClock } from '../lib/clock.js';
+
+const SHOW = 10;
+const HOT_MS = 60 * 60_000; // a big buy in the last hour glows
+
+function Change({ value }) {
+  if (value == null || !Number.isFinite(value)) return <span className="tm-chg">–</span>;
+  const up = value >= 0;
+  return (
+    <span className={`tm-chg ${up ? 'up' : 'down'}`}>
+      {up ? '+' : ''}
+      {Math.abs(value) >= 1000 ? num(value) : value.toFixed(Math.abs(value) >= 100 ? 0 : 1)}%
+    </span>
+  );
+}
+
+const MemeCard = memo(function MemeCard({ m, launchpads, now }) {
+  const l = links(m, launchpads);
+  const big = m.bigBuy;
+  const hot = big && now - big.ts < HOT_MS;
+  const total = (m.buys ?? 0) + (m.sells ?? 0);
+  const share = total ? Math.round((m.buys / total) * 100) : null;
+  return (
+    <li className={`tm-card ${m.rank <= 3 ? `tm-top tm-top-${m.rank}` : ''} ${hot ? 'tm-hot' : ''}`}>
+      <span className="tm-rank" aria-label={`Rank ${m.rank}`}>
+        {m.rank}
+      </span>
+      <Avatar token={m} size={34} />
+      <div className="tm-id">
+        <a className="tm-name" href={l.dex} target="_blank" rel="noreferrer noopener" title={m.name}>
+          {m.name || 'Unnamed'}
+        </a>
+        <span className="tm-sub">
+          <span className="sym">${m.symbol || '???'}</span>
+          {m.launchpad && <PadBadge id={m.launchpad} launchpads={launchpads} />}
+          {m.createdAt && (
+            <span className="tm-age" title="Age of its oldest pool">
+              <Age ms={m.createdAt} />
+            </span>
+          )}
+        </span>
+      </div>
+      <div className="tm-bought" title="Estimated USD bought in the last 24h (volume × share of trades that were buys)">
+        <b>{usd(m.boughtUsd)}</b>
+        <small>bought 24h</small>
+      </div>
+      <dl className="tm-stats">
+        <div>
+          <dt>Buys</dt>
+          <dd>
+            <span className="up">{num(m.buys)}</span>
+            {share != null && <small> {share}%</small>}
+          </dd>
+        </div>
+        {m.buyers != null && (
+          <div>
+            <dt>Buyers</dt>
+            <dd>{num(m.buyers)}</dd>
+          </div>
+        )}
+        <div>
+          <dt>MC</dt>
+          <dd>{usd(m.mcapUsd)}</dd>
+        </div>
+        <div>
+          <dt>24h</dt>
+          <dd>
+            <Change value={m.change24} />
+          </dd>
+        </div>
+      </dl>
+      {big && (
+        <span className="tm-big" title={`Single buy of ${usd(big.usd, { compact: false })}`}>
+          Big buy {usd(big.usd)} · <Age ms={big.ts} /> ago
+        </span>
+      )}
+    </li>
+  );
+});
+
+/** Most-bought memes of the last 24 hours, any age and any launchpad, with big single buys flagged. */
+export function TopMemes({ top, launchpads }) {
+  const [all, setAll] = useState(false);
+  const now = useClock((t) => Math.floor(t / 30_000) * 30_000); // re-render every 30 s at most
+  const memes = top?.memes ?? [];
+  const shown = all ? memes : memes.slice(0, SHOW);
+  return (
+    <section className="tm" aria-labelledby="tm-title">
+      <div className="tm-head">
+        <h2 id="tm-title">
+          <span className="tm-flame" aria-hidden="true" />
+          Top memes · last 24h
+        </h2>
+        <p className="tm-note">Most bought in the last 24 hours, any launchpad, any age, at least $100 bought. A single buy of $2k+ beeps.</p>
+        {memes.length > SHOW && (
+          <button type="button" className="btn btn-ghost tm-more" onClick={() => setAll((v) => !v)}>
+            {all ? 'Show top 10' : `Show all ${memes.length}`}
+          </button>
+        )}
+      </div>
+      {memes.length ? (
+        <ol className="tm-list">
+          {shown.map((m) => (
+            <MemeCard key={m.address} m={m} launchpads={launchpads} now={now} />
+          ))}
+        </ol>
+      ) : (
+        <p className="tm-empty">{top?.updatedAt ? 'No meme has $100+ bought in the last 24 hours yet.' : 'Loading the most-bought memes of the last 24 hours…'}</p>
+      )}
+    </section>
+  );
+}

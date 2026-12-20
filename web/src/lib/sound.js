@@ -49,6 +49,7 @@ const PATTERNS = {
   graduated: [[784, 0], [1175, 0.14]],
   migrated: [[587, 0], [880, 0.14]],
   dex_paid: [[988, 0], [988, 0.1], [1319, 0.2]],
+  big_buy: [[1047, 0], [1047, 0.13], [1047, 0.26], [1568, 0.42]],
 };
 
 export function chime(kind) {

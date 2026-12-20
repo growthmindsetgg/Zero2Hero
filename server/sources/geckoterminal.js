@@ -4,7 +4,9 @@ import { Limiter, getJson } from './limiter.js';
 
 const BASE = 'https://api.geckoterminal.com/api/v2/networks/monad';
 const HEADERS = { accept: 'application/json;version=20230302' };
-const limiter = new Limiter(20);
+// Shared by every GeckoTerminal caller (market data, top memes): the public API allows ~30 requests a minute.
+export const geckoLimiter = new Limiter(20);
+const limiter = geckoLimiter;
 
 const num = (x) => (x == null || x === '' ? undefined : Number(x));
 const DEX_LABEL = { 'uniswap-v4-monad': 'Uniswap V4', 'uniswap-v3-monad': 'Uniswap V3', 'uniswap-v2-monad': 'Uniswap V2', nadswap: 'NadSwap' };

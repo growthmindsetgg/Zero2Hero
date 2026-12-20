@@ -291,6 +291,11 @@ export function prune(now = Date.now()) {
 }
 setInterval(() => prune(), 10 * 60_000).unref();
 
+// The top-memes module imports this file, so it registers its getter here instead of being imported.
+let topGetter = null;
+export const setTopMemesGetter = (fn) => (topGetter = fn);
+const getTopMemesSafe = () => topGetter?.() ?? { updatedAt: 0, memes: [], bigBuys: [] };
+
 export function snapshot() {
   const sorted = [...tokens.values()].sort((a, b) => b.createdAt - a.createdAt);
   const list = [];
@@ -309,6 +314,7 @@ export function snapshot() {
     warming,
     events: store.recentEvents(80).filter((e) => e.type !== 'launch'),
     status,
+    top: getTopMemesSafe(),
     serverTime: now,
   };
 }

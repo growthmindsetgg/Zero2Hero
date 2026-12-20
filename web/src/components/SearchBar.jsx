@@ -52,7 +52,7 @@ export function SearchBar({ tokens }) {
   const show = open && q.trim().length >= 2;
 
   return (
-    <div className="search" ref={box}>
+    <div className="search" ref={box} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
       <svg className="search-ico" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
         <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
         <path d="m13 13 4.5 4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />

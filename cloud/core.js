@@ -73,7 +73,7 @@ const forLists = (rows) => new Map([...rows].map(([k, r]) => [k, { ...r, pools: 
 
 /** Leaderboards, hot tokens (1h), big buys and whale wallets. */
 // The busiest pools by volume are mostly MON / wrapped / stablecoin pairs (left out), so read a few pages.
-const POOL_PAGES = ['/pools?sort=h24_volume_usd_desc&page=1&include=base_token', '/pools?sort=h24_volume_usd_desc&page=2&include=base_token', '/pools?sort=h24_tx_count_desc&page=1&include=base_token'];
+const POOL_PAGES = [1, 2, 3, 4, 5].map((p) => `/pools?sort=h24_volume_usd_desc&page=${p}&include=base_token`).concat([1, 2].map((p) => `/pools?sort=h24_tx_count_desc&page=${p}&include=base_token`));
 
 export async function buildFeed({ fetchImpl = fetch, now = Date.now() } = {}) {
   const pages = await settled(POOL_PAGES.map((p) => gecko(p, fetchImpl)));

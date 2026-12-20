@@ -136,10 +136,11 @@ export default function App() {
   const [glowAt, setGlowAt] = useState(0);
   const glow = useCallback(() => setGlowAt(Date.now()), []);
   const top = useMemo(() => {
-    const t = live.top;
+    // Until the server's own leaderboards are in (a few minutes after it restarts), use the cloud feed's.
+    const t = live.top.updatedAt || !feed?.top ? live.top : feed.top;
     // The server's 7-day list is empty for a few minutes after it restarts (and absent in cloud mode).
     return !t.tokens7d?.length && buzz?.tokens7d?.length ? { ...t, tokens7d: buzz.tokens7d } : t;
-  }, [live.top, buzz]);
+  }, [live.top, feed, buzz]);
   const bigBuys = useMemo(() => {
     const m = new Map();
     for (const b of [...(live.top.bigBuys ?? []), ...(feed?.top?.bigBuys ?? [])]) if (!m.has(b.id)) m.set(b.id, b);
@@ -266,10 +267,10 @@ export default function App() {
           <AlertsBar alerts={alerts} devLive={!live.cloud && live.connected} />
           <DiscoBar hot={feed?.hot} whaleIds={freshWhales} onGlow={glow} />
         </div>
-        <HitDeck hits={hits} actions={actions} tokens={live.tokens} launchpads={live.launchpads} settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
+        {!live.cloud && <HitDeck hits={hits} actions={actions} tokens={live.tokens} launchpads={live.launchpads} settings={settings} onOpenSettings={() => setSettingsOpen(true)} />}
         <TopMemes top={top} launchpads={live.launchpads} />
         <Trackers feed={feed} buzz={buzz} />
-        <Feed tokens={live.tokens} order={live.order} hits={hits} launchpads={live.launchpads} />
+        {!live.cloud && <Feed tokens={live.tokens} order={live.order} hits={hits} launchpads={live.launchpads} />}
       </main>
 
       <Toasts toasts={toasts} launchpads={live.launchpads} onClose={closeToast} />

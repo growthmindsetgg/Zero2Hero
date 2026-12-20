@@ -51,8 +51,8 @@ const SECURITY_HEADERS = {
   'cross-origin-opener-policy': 'same-origin',
 };
 
-function send(res, type, data) {
-  res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+function send(res, type, data, json = JSON.stringify(data)) {
+  res.write(`event: ${type}\ndata: ${json}\n\n`);
 }
 
 // Every message also goes into a short backlog, numbered, for browsers that poll instead of streaming
@@ -64,19 +64,24 @@ const POLL_MAX_BEHIND = 600;
 const BACKLOG_MS = 5 * 60_000;
 const BACKLOG_MAX = 5000;
 
+// Each message is serialised once, however many browsers stream or poll it.
 bus.on('sse', ({ type, data }) => {
   const at = Date.now();
-  backlog.push({ seq: ++seq, at, type, data });
+  const json = JSON.stringify(data);
+  backlog.push({ seq: ++seq, at, json: `{"seq":${seq},"type":${JSON.stringify(type)},"data":${json}}` });
   while (backlog.length > BACKLOG_MAX || backlog[0].at < at - BACKLOG_MS) backlog.shift();
-  for (const res of clients) send(res, type, data);
+  for (const res of clients) send(res, type, data, json);
 });
 
+/** Answer to GET /api/poll, as a JSON string: { seq, boot, messages } or { reset: true, seq, boot }. */
 function pollSince(after, boot) {
   const oldest = backlog.length ? backlog[0].seq : seq + 1;
   // Another boot id means the server restarted; a gap or a long way behind means the browser was away.
   // Either way it reloads the full state, which is smaller than replaying a long backlog.
-  if (boot !== BOOT || !Number.isInteger(after) || after < 0 || after > seq || after < oldest - 1 || seq - after > POLL_MAX_BEHIND) return { reset: true, seq, boot: BOOT };
-  return { seq, boot: BOOT, messages: backlog.filter((m) => m.seq > after).map(({ seq: n, type, data }) => ({ seq: n, type, data })) };
+  if (boot !== BOOT || !Number.isInteger(after) || after < 0 || after > seq || after < oldest - 1 || seq - after > POLL_MAX_BEHIND) return JSON.stringify({ reset: true, seq, boot: BOOT });
+  // Sequence numbers in the backlog have no gaps, so the new messages start at a known index.
+  const fresh = backlog.slice(after - oldest + 1).map((m) => m.json);
+  return `{"seq":${seq},"boot":${JSON.stringify(BOOT)},"messages":[${fresh.join(',')}]}`;
 }
 
 const TRANSPORT = process.env.MONKING_TRANSPORT; // 'sse' | 'poll' to force one
@@ -90,7 +95,7 @@ setInterval(() => {
 }, 15_000).unref();
 
 function json(res, code, body) {
-  const s = JSON.stringify(body);
+  const s = typeof body === 'string' ? body : JSON.stringify(body); // a string is already JSON
   res.writeHead(code, { ...SECURITY_HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store' });
   res.end(s);
 }
@@ -200,7 +205,8 @@ const server = http.createServer(async (req, res) => {
         case 'launch': t = simLaunch(); break;
         case 'hit': t = simHit(1.3); break;
         case 'hot': t = simHit(4); break;
-        case 'disco': t = simHit(14); break;
+        case 's_tier':
+        case 'disco': t = simHit(14); break; // 'disco' is the old name, kept for scripts
         case 'smart': t = simSmart(); break;
         case 'graduated':
         case 'migrated':

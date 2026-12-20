@@ -86,7 +86,7 @@ const DEMO = [
   ['launch', 'New launch'],
   ['hit', 'Filter hit'],
   ['hot', 'B tier hit (4×)'],
-  ['disco', 'S tier hit (14×): siren + 3D'],
+  ['s_tier', 'S tier hit (14×): siren + 3D'],
   ['smart', 'Zero2Hero pick'],
   ['graduated', 'Graduated'],
   ['migrated', 'Migrated'],
@@ -205,7 +205,7 @@ export function SettingsDrawer({ open, onClose, settings, onSave, onReset, launc
             </p>
             <div className="filter-row">
               <NumberField label="Score 100 at" suffix="× your filters" step={1} min={2} value={draft.score.fullAt} onChange={(v) => setDraft((d) => ({ ...d, score: { fullAt: v } }))} />
-              <NumberField label="S tier from score" step={5} value={draft.alerts.discoAt} onChange={(v) => setAlerts({ discoAt: Math.min(100, v) })} />
+              <NumberField label="S tier from score" step={5} value={draft.alerts.sTierAt} onChange={(v) => setAlerts({ sTierAt: Math.min(100, v) })} />
             </div>
           </section>
 

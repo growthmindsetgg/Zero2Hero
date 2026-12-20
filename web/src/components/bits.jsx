@@ -1,5 +1,6 @@
 import { memo, useState } from 'react';
-import { hueOf, price as fmtPrice, short } from '../lib/format.js';
+import { age, hueOf, price as fmtPrice, short } from '../lib/format.js';
+import { useClock } from '../lib/clock.js';
 
 export const EXPLORER = 'https://monadscan.com';
 
@@ -24,6 +25,11 @@ export const Avatar = memo(function Avatar({ token, size = 32 }) {
     </span>
   );
 });
+
+/** "12s", "4m", "3h 5m": re-renders on its own as time passes, only when the text changes. */
+export function Age({ ms }) {
+  return useClock((now) => age(ms, now));
+}
 
 export function PadBadge({ id, launchpads }) {
   const pad = launchpads?.[id];

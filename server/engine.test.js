@@ -50,3 +50,28 @@ test('status details shown to visitors drop file paths', async () => {
   setStatus('test', true, 'block 128,047,892');
   assert.equal(getStatus().test.detail, 'block 128,047,892');
 });
+
+test('tokens are sent to browsers only when something they show has changed', async () => {
+  const { reevaluateAll } = await import('./engine.js');
+  const sent = [];
+  const s = (m) => m.type === 'tokens' && sent.push(...m.data.map((t) => t.address));
+  const t = addr(4);
+  upsertToken({ address: t, name: 'D', symbol: 'D', createdAt: Date.now(), mcapUsd: 1000 });
+  reevaluateAll(); // first flush sends whatever is new
+  bus.on('sse', s);
+  reevaluateAll(); // nothing changed: nothing sent
+  upsertToken({ address: t, mcapUsd: 1000, dsUpdatedAt: Date.now() }); // same numbers, only bookkeeping
+  reevaluateAll();
+  assert.deepEqual(sent, []);
+  upsertToken({ address: t, mcapUsd: 1500 });
+  reevaluateAll();
+  bus.off('sse', s);
+  assert.deepEqual(sent, [t]);
+});
+
+test('server bookkeeping fields are not sent to browsers', async () => {
+  const { publicToken } = await import('./engine.js');
+  const p = publicToken({ address: addr(5), createdAt: 0, dsUpdatedAt: 1, gtUpdatedAt: 2, updatedAt: 3, holders: 10, holderHistory: [] });
+  assert.equal('dsUpdatedAt' in p || 'gtUpdatedAt' in p || 'updatedAt' in p, false);
+  assert.equal(p.holders10m, 0);
+});

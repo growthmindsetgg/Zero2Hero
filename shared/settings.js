@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS = {
   alerts: {
     sound: true,
     popups: { graduated: true, migrated: true, dex_paid: true, launch: false },
-    discoAt: 90, // score at which a token becomes S tier (siren, music, 3D celebration)
+    sTierAt: 90, // score at which a token becomes S tier (siren, music, 3D celebration). Was `discoAt`.
   },
 };
 
@@ -64,9 +64,21 @@ function mergeShape(base, patch, shape) {
   return out;
 }
 
+/**
+ * Settings saved by older versions use old key names: map them to the new ones (the new name wins when both
+ * are present). Settings live in every visitor's localStorage and in the server's database, so old names
+ * keep arriving long after a rename.
+ */
+function renamedKeys(patch) {
+  const a = isObj(patch) ? patch.alerts : null;
+  if (!isObj(a) || !('discoAt' in a)) return patch;
+  const { discoAt, ...alerts } = a;
+  return { ...patch, alerts: 'sTierAt' in alerts ? alerts : { ...alerts, sTierAt: discoAt } };
+}
+
 /** Apply a (possibly partial or untrusted) patch to settings and return a complete, valid settings object. */
 export function applySettings(current, patch) {
-  const s = mergeShape(current ?? DEFAULT_SETTINGS, patch, DEFAULT_SETTINGS);
+  const s = mergeShape(current ?? DEFAULT_SETTINGS, renamedKeys(patch), DEFAULT_SETTINGS);
   if (!['all', 'any'].includes(s.filters.match)) s.filters.match = 'all';
   if (!['m5', 'h1', 'h24'].includes(s.filters.volume.window)) s.filters.volume.window = 'h1';
   s.score.fullAt = Math.max(1.5, s.score.fullAt);

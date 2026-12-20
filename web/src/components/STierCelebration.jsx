@@ -29,14 +29,18 @@ async function start(canvas, { onDone }) {
   const { RoomEnvironment } = await import('three/examples/jsm/environments/RoomEnvironment.js');
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Full-screen glossy materials are the expensive part. Above 1.5x the extra pixels are hard to see but
+  // cost up to 78% more GPU work per frame (2x2 = 4 vs 1.5x1.5 = 2.25 pixels per CSS pixel).
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+  const room = new RoomEnvironment();
+  const envTex = pmrem.fromScene(room, 0.03).texture;
+  room.dispose(); // only needed to bake the reflections
   scene.environment = envTex;
 
   const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
@@ -176,9 +180,13 @@ async function start(canvas, { onDone }) {
       o.geometry?.dispose?.();
       if (o.material) [].concat(o.material).forEach((m) => m.dispose());
     });
+    confetti.dispose();
     envTex.dispose();
     pmrem.dispose();
     renderer.dispose();
+    // Give the GPU context back now instead of whenever the garbage collector gets to it. A lost context
+    // can't be used again, so the component gives every show a fresh <canvas> (see `key` below).
+    renderer.forceContextLoss();
     onDone?.();
   };
 }
@@ -218,7 +226,7 @@ export function STierCelebration({ show, onClose }) {
     <div className={`stier ${still ? 'stier-still' : ''}`} role="alertdialog" aria-label={`S tier hit: ${t?.name ?? 'token'}`} onClick={onClose}>
       <div className="stier-rays" aria-hidden="true" />
       <div className="stier-flash" aria-hidden="true" />
-      <canvas ref={canvas} className="stier-canvas" aria-hidden="true" />
+      <canvas key={show.at} ref={canvas} className="stier-canvas" aria-hidden="true" />
       {still && <div className="stier-badge" aria-hidden="true">S</div>}
       <div className="stier-text">
         <p className="stier-brand">

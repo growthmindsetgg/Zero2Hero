@@ -44,7 +44,7 @@ export function simLaunch(overrides = {}) {
   return t;
 }
 
-/** A token sitting at `multiple` x of every enabled filter. multiple 1.2 = barely passing, 12 = disco. */
+/** A token sitting at `multiple` x of every enabled filter. multiple 1.2 = barely passing, 12+ = S tier. */
 export function simHit(multiple = 1.3, overrides = {}) {
   const f = getSettings().filters;
   const m = multiple;

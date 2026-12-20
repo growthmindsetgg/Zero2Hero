@@ -3,7 +3,8 @@ import { useLive } from './lib/api.js';
 import { useLocalHits, useLocalSettings } from './lib/local.js';
 import { chime, setSound, playSTier, stopShow } from './lib/sound.js';
 import { STierCelebration } from './components/STierCelebration.jsx';
-import { S_TIER, tierLetter } from '../../shared/filters.js';
+import { S_TIER, TIER, tierLetter } from '../../shared/filters.js';
+import { setClockSkew } from './lib/clock.js';
 import { HitDeck } from './components/HitDeck.jsx';
 import { Feed } from './components/Feed.jsx';
 import { Toasts } from './components/Toasts.jsx';
@@ -40,7 +41,8 @@ function SourceStatus({ status, connected }) {
   );
 }
 
-function DiscoAmbient({ on }) {
+/** Gold page-edge glow while an S-tier hit is waiting to be seen. */
+function STierAmbient({ on }) {
   if (!on) return null;
   return (
     <div className="ambient" aria-hidden="true">
@@ -53,7 +55,6 @@ export default function App() {
   const [toasts, setToasts] = useState([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [celebration, setCelebration] = useState(null);
-  const [now, setNow] = useState(Date.now());
   const { settings, save: saveSettings, reset: resetSettings } = useLocalSettings();
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -80,14 +81,14 @@ export default function App() {
     ({ kind, hit: h }) => {
       const token = tokensRef.current[h.token];
       const sTier = h.tier === S_TIER;
-      const variant = sTier ? 'disco' : kind === 'hit_upgrade' ? 'hit_upgrade' : h.kind === 'smart' ? 'smart' : 'hit';
+      const variant = sTier ? 's_tier' : kind === 'hit_upgrade' ? 'hit_upgrade' : h.kind === 'smart' ? 'smart' : 'hit';
       pushToast({ variant, address: h.token, token, pinned: true, detail: `${tierLetter(h.tier)} tier, score ${h.score}`, ttl: sTier ? 25000 : 14000 });
       if (sTier) {
         // S tier: loud siren, hype music and the full-screen 3D celebration
         const seconds = playSTier();
         setCelebration({ token, score: h.score, seconds, at: Date.now() });
       } else {
-        chime(h.tier === 4 ? 'hot' : 'hit');
+        chime(h.tier === TIER.A ? 'hot' : 'hit');
       }
     },
     [pushToast],
@@ -101,10 +102,9 @@ export default function App() {
     setSound(settings.alerts.sound);
   }, [settings]);
 
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now() + live.clockSkew), 2000);
-    return () => clearInterval(id);
-  }, [live.clockSkew]);
+  // Ages ("4m") use the server's clock. They tick on their own (lib/clock.js), so the page does not re-render
+  // every couple of seconds.
+  useEffect(() => setClockSkew(live.clockSkew), [live.clockSkew]);
 
   // Popup for every new launch, if the user asked for it.
   const lastOrder = useRef(null);
@@ -118,7 +118,7 @@ export default function App() {
   }, [live.order, live.loaded, settings, live.tokens, pushToast]);
 
   const unacked = Object.values(hits).filter((h) => !h.acked && h.live && !h.dismissed && live.tokens[h.token]);
-  const disco = unacked.some((h) => h.tier === S_TIER);
+  const sTierWaiting = unacked.some((h) => h.tier === S_TIER);
 
   // Tab title flashes while something is waiting for you.
   useEffect(() => {
@@ -129,12 +129,12 @@ export default function App() {
     let flip = false;
     const tick = () => {
       flip = !flip;
-      document.title = flip ? `(${unacked.length}) ${disco ? 'S TIER' : 'New hit'} · Zero2Hero` : 'Zero2Hero · Monad launch radar';
+      document.title = flip ? `(${unacked.length}) ${sTierWaiting ? 'S TIER' : 'New hit'} · Zero2Hero` : 'Zero2Hero · Monad launch radar';
     };
     tick();
     const id = setInterval(tick, 900);
     return () => clearInterval(id);
-  }, [unacked.length, disco]);
+  }, [unacked.length, sTierWaiting]);
 
   const closeToast = useCallback((id) => setToasts((l) => l.filter((t) => t.id !== id)), []);
   const closeCelebration = useCallback(() => {
@@ -153,8 +153,8 @@ export default function App() {
   }
 
   return (
-    <div className={`app ${disco ? 'is-disco' : ''}`}>
-      <DiscoAmbient on={disco} />
+    <div className={`app ${sTierWaiting ? 'is-s-tier' : ''}`}>
+      <STierAmbient on={sTierWaiting} />
       <header className="top">
         <div className="brand">
           <Logo as="h1" size={30} />
@@ -195,8 +195,8 @@ export default function App() {
       </header>
 
       <main>
-        <HitDeck hits={hits} actions={actions} tokens={live.tokens} now={now} launchpads={live.launchpads} settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
-        <Feed tokens={live.tokens} order={live.order} hits={hits} now={now} launchpads={live.launchpads} />
+        <HitDeck hits={hits} actions={actions} tokens={live.tokens} launchpads={live.launchpads} settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
+        <Feed tokens={live.tokens} order={live.order} hits={hits} launchpads={live.launchpads} />
       </main>
 
       <Toasts toasts={toasts} launchpads={live.launchpads} onClose={closeToast} />

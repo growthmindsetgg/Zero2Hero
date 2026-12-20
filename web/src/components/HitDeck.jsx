@@ -1,13 +1,13 @@
 import { memo, useMemo, useState } from 'react';
-import { Avatar, CopyAddress, Links, PadBadge, StatusPill } from './bits.jsx';
+import { Age, Avatar, CopyAddress, Links, PadBadge, StatusPill } from './bits.jsx';
 import { ScoreBar } from './ScoreBar.jsx';
-import { age, multiple, num, usd } from '../lib/format.js';
+import { multiple, num, usd } from '../lib/format.js';
 import { S_TIER, tierLetter } from '../../../shared/filters.js';
 
 const WINDOW = { m5: '5m', h1: '1h', h24: '24h' };
 const KIND = { filter: 'Your filters', smart: 'Zero2Hero pick', both: 'Filters + Zero2Hero pick' };
 
-const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, actions }) {
+const HitRow = memo(function HitRow({ hit, token, launchpads, settings, actions }) {
   const vw = settings.filters.volume.window;
   const blinking = !hit.acked && hit.live;
   const part = (k) => hit.reasons?.parts?.find((p) => p.key === k);
@@ -69,7 +69,9 @@ const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, act
             </div>
             <div>
               <dt>Age</dt>
-              <dd>{age(token.createdAt, now)}</dd>
+              <dd>
+                <Age ms={token.createdAt} />
+              </dd>
             </div>
           </dl>
 
@@ -98,7 +100,7 @@ const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, act
           </ul>
         )}
 
-        <ScoreBar hit={hit} discoAt={settings.alerts.discoAt} />
+        <ScoreBar hit={hit} sTierAt={settings.alerts.sTierAt} />
         </div>
       </div>
       </div>
@@ -106,7 +108,7 @@ const HitRow = memo(function HitRow({ hit, token, now, launchpads, settings, act
   );
 });
 
-export function HitDeck({ hits, actions, tokens, now, launchpads, settings, onOpenSettings }) {
+export function HitDeck({ hits, actions, tokens, launchpads, settings, onOpenSettings }) {
   const [showDismissed, setShowDismissed] = useState(false);
   const all = Object.values(hits).filter((h) => tokens[h.token]);
   const dismissed = all.filter((h) => h.dismissed);
@@ -116,7 +118,7 @@ export function HitDeck({ hits, actions, tokens, now, launchpads, settings, onOp
       .sort((a, b) => Number(b.live) - Number(a.live) || b.tier - a.tier || b.firstHitAt - a.firstHitAt);
   }, [hits, tokens]); // eslint-disable-line react-hooks/exhaustive-deps
   const unacked = list.filter((h) => !h.acked && h.live);
-  const disco = unacked.some((h) => h.tier === S_TIER);
+  const sTierWaiting = unacked.some((h) => h.tier === S_TIER);
   const f = settings.filters;
 
   const summary = [
@@ -127,7 +129,7 @@ export function HitDeck({ hits, actions, tokens, now, launchpads, settings, onOp
   ].filter(Boolean);
 
   return (
-    <section className={`deck ${disco ? 'deck-disco' : ''} ${unacked.length ? 'deck-live' : ''}`} aria-labelledby="deck-title">
+    <section className={`deck ${sTierWaiting ? 'deck-s-tier' : ''} ${unacked.length ? 'deck-live' : ''}`} aria-labelledby="deck-title">
       <header className="deck-head">
         <h2 id="deck-title">
           On your radar <span className="count">{list.length}</span>
@@ -191,7 +193,7 @@ export function HitDeck({ hits, actions, tokens, now, launchpads, settings, onOp
       ) : (
         <ol className="hits">
           {list.map((h) => (
-            <HitRow key={h.token} hit={h} token={tokens[h.token]} now={now} launchpads={launchpads} settings={settings} actions={actions} />
+            <HitRow key={h.token} hit={h} token={tokens[h.token]} launchpads={launchpads} settings={settings} actions={actions} />
           ))}
         </ol>
       )}

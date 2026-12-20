@@ -75,7 +75,7 @@ export const CSP = [
   "img-src 'self' https: data: blob:",
   "media-src 'self' blob: data:",
   // DexScreener (token search, wishlist prices), the Monad RPC (watched wallets) and the cloud feed (trackers).
-  "connect-src 'self' https://api.dexscreener.com https://rpc.monad.xyz https://zero2hero-monad.vercel.app",
+  "connect-src 'self' https://api.dexscreener.com https://api.geckoterminal.com https://rpc.monad.xyz https://zero2hero-monad.vercel.app",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",

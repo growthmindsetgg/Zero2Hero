@@ -13,6 +13,7 @@ import { num, usd } from './lib/format.js';
 import { TopMemes } from './components/TopMemes.jsx';
 import { Logo, Mark } from './components/Logo.jsx';
 import { useCloud } from './lib/cloud.js';
+import { useBuzzCandles } from './lib/candles.js';
 import { SearchBar } from './components/SearchBar.jsx';
 import { WishlistBar } from './components/WishlistBar.jsx';
 import { AlertsBar } from './components/AlertsBar.jsx';
@@ -132,7 +133,7 @@ export default function App() {
   tokensRef.current = live.tokens;
   // The cloud feed runs whether or not the server is up: hot tokens, whales, activity leaders, 7-day list.
   const feed = useCloud('/api/cloud/feed', 120_000);
-  const buzz = useCloud('/api/cloud/buzz', 30 * 60_000);
+  const buzz = useBuzzCandles(useCloud('/api/cloud/buzz', 30 * 60_000));
   const [glowAt, setGlowAt] = useState(0);
   const glow = useCallback(() => setGlowAt(Date.now()), []);
   const top = useMemo(() => {

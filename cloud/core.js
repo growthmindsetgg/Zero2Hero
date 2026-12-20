@@ -4,6 +4,8 @@
 import {
   cachePools, aggregatePools, buildLists, bigBuysFrom, left, isMemeSymbol, n, clip, safeHttps, isAddr, DAY,
 } from '../shared/toplists.js';
+import { candleStats, leaders } from '../shared/candles.js';
+export { trendPct } from '../shared/candles.js';
 
 export const GECKO = 'https://api.geckoterminal.com/api/v2/networks/monad';
 const GECKO_HEADERS = { accept: 'application/json;version=20230302' };
@@ -11,6 +13,7 @@ export const HOT_USD = 1000; // a token with this much volume in the last hour i
 export const WHALE_TRADE_USD = 250; // trades read for the whale list
 const TRADE_POOLS = 5; // the top memes whose trade lists are read
 const BUZZ_TOKENS = 8; // tokens whose 30 days of daily candles are read
+export const PINNED_MEMES = ['0x43cf5407bda1400498b8064d50a7e17528d87777']; // $JAMES, always on the meme buzz board
 
 /** fetch JSON with a time limit; throws on HTTP errors. */
 export async function getJson(url, { headers = {}, timeout = 7000, fetchImpl = fetch } = {}) {
@@ -95,37 +98,23 @@ export async function buildFeed({ fetchImpl = fetch, now = Date.now() } = {}) {
   };
 }
 
-/** Least-squares slope of daily volumes, as % of their mean per day (the last 7 days' direction). */
-export function trendPct(daily) {
-  const ys = daily.slice(-7);
-  if (ys.length < 3) return undefined;
-  const mean = ys.reduce((s, y) => s + y, 0) / ys.length;
-  if (!mean) return undefined;
-  const xm = (ys.length - 1) / 2;
-  let num = 0;
-  let den = 0;
-  ys.forEach((y, x) => {
-    num += (x - xm) * (y - mean);
-    den += (x - xm) ** 2;
-  });
-  return Math.round((num / den / mean) * 1000) / 10;
-}
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const lastCandles = new Map(); // pool -> last good candle answer (kept while this function instance is warm)
 
 /** Daily candles per pool. GeckoTerminal's free API limits bursts, so read two at a time, retry a 429 once, and
  * fall back to this instance's last good answer for a pool. */
-export async function dailyCandles(pools, fetchImpl = fetch, { pause = 1500 } = {}) {
+export async function dailyCandles(pools, fetchImpl = fetch, { pause = 1500, tries = 2 } = {}) {
   const out = new Array(pools.length).fill(null);
+  out.errors = [];
   const one = async (i) => {
     const path = `/pools/${pools[i]}/ohlcv/day?limit=30&currency=usd`;
-    for (let attempt = 0; attempt < 2 && !out[i]; attempt++) {
+    for (let attempt = 0; attempt < tries && !out[i]; attempt++) {
       try {
         out[i] = await gecko(path, fetchImpl);
         lastCandles.set(pools[i], out[i]);
       } catch (e) {
-        if (e.status !== 429 || attempt) break;
+        out.errors.push(e.status ?? String(e.name || e).slice(0, 40));
+        if (e.status !== 429 || attempt + 1 >= tries) break;
         await sleep(pause);
       }
     }
@@ -144,14 +133,34 @@ export async function buildBuzz({ fetchImpl = fetch, now = Date.now() } = {}) {
   const hours = hourly(cache);
   const all = [...rows.values()];
   const byVol = all.filter((r) => r.pools.length).sort((a, b) => b.volUsd - a.volUsd);
-  // Mostly memes (the periods rank memes), plus the two busiest other tokens for the 7-day leaderboard.
+  // Mostly memes (the periods rank memes), plus the two busiest other tokens for the 7-day leaderboard, plus the
+  // pinned memes, which are always on the board whatever their volume.
   const cands = [...byVol.filter((r) => r.meme).slice(0, BUZZ_TOKENS - 2), ...byVol.filter((r) => !r.meme).slice(0, 2)];
-  const candles = await dailyCandles(cands.map((c) => c.pools[0].address), fetchImpl);
+  for (const a of PINNED_MEMES) if (!cands.some((c) => c.address === a) && rows.get(a)?.pools.length) cands.push(rows.get(a));
+  const missing = PINNED_MEMES.filter((a) => !cands.some((c) => c.address === a));
   const ds = await settled([
-    cands.length && getJson(`https://api.dexscreener.com/tokens/v1/monad/${cands.map((c) => c.address).join(',')}`, { fetchImpl }),
+    getJson(`https://api.dexscreener.com/tokens/v1/monad/${[...cands.map((c) => c.address), ...missing].join(',')}`, { fetchImpl }),
   ]);
+  const pairs = Array.isArray(ds[0]) ? ds[0] : [];
+  // A pinned meme too quiet for GeckoTerminal's busiest pools: its row comes from DexScreener (its busiest pair).
+  for (const a of missing) {
+    const mine = pairs.filter((p) => String(p.baseToken?.address ?? '').toLowerCase() === a && isAddr(String(p.pairAddress ?? '').toLowerCase()));
+    if (!mine.length) continue;
+    const top = mine.reduce((x, y) => (n(y.volume?.h24) > n(x.volume?.h24) ? y : x));
+    const volUsd = mine.reduce((sum, p) => sum + n(p.volume?.h24), 0);
+    const buys = mine.reduce((sum, p) => sum + n(p.txns?.h24?.buys), 0);
+    const sells = mine.reduce((sum, p) => sum + n(p.txns?.h24?.sells), 0);
+    cands.push({
+      address: a, name: clip(top.baseToken.name), symbol: clip(top.baseToken.symbol, 24), image: safeHttps(top.info?.imageUrl), meme: true,
+      volUsd, buys, sells, boughtUsd: buys + sells ? (volUsd * buys) / (buys + sells) : volUsd / 2,
+      capUsd: n(top.marketCap || top.fdv) || undefined, liqUsd: n(top.liquidity?.usd), priceUsd: n(top.priceUsd) || undefined,
+      change24: top.priceChange?.h24, pools: [{ address: String(top.pairAddress).toLowerCase(), volUsd: n(top.volume?.h24) }],
+    });
+  }
+  // One try each: when Vercel's shared IP is refused, the page reads the missing candles itself (shared/candles.js).
+  const candles = await dailyCandles(cands.map((c) => c.pools[0].address), fetchImpl, { tries: 1 });
   const socials = new Map();
-  for (const p of Array.isArray(ds[0]) ? ds[0] : []) {
+  for (const p of pairs) {
     const a = String(p.baseToken?.address ?? '').toLowerCase();
     if (socials.has(a)) continue;
     const s = {};
@@ -162,28 +171,26 @@ export async function buildBuzz({ fetchImpl = fetch, now = Date.now() } = {}) {
   }
   const weekVol = new Map();
   const tokens = cands.map((c, i) => {
-    const list = (candles[i]?.data?.attributes?.ohlcv_list ?? []).filter((k) => now - k[0] * 1000 < 30 * DAY).sort((a, b) => a[0] - b[0]);
     const poolVol24 = c.pools[0].volUsd || 0;
     const scale = poolVol24 > 0 ? c.volUsd / poolVol24 : 1; // the main pool's candles, scaled to all its pools
-    const daily = list.map((k) => n(k[5]) * scale);
-    const vol7d = list.filter((k) => now - k[0] * 1000 < 7 * DAY).reduce((s, k) => s + n(k[5]) * scale, 0);
-    const vol30d = daily.reduce((s, v) => s + v, 0);
-    if (list.length) weekVol.set(c.address, vol7d);
-    return { address: c.address, name: c.name, symbol: c.symbol, image: c.image, meme: c.meme, vol24: c.volUsd, trades24: c.buys + c.sells, vol7d: list.length ? vol7d : undefined, vol30d: list.length ? vol30d : undefined, trend7d: trendPct(daily), socials: socials.get(c.address) ?? {} };
+    const st = candleStats(candles[i], scale, now);
+    if (st) weekVol.set(c.address, st.vol7d);
+    return { address: c.address, name: c.name, symbol: c.symbol, image: c.image, meme: c.meme, vol24: c.volUsd, trades24: c.buys + c.sells, pool: c.pools[0].address, scale, ...(st ?? {}), socials: socials.get(c.address) ?? {} };
   });
-  const lead = (arr, key) => arr.filter((r) => r.meme && r[key] > 0).sort((a, b) => b[key] - a[key]).slice(0, 5).map((r) => ({ address: r.address, symbol: r.symbol, name: r.name, image: r.image, value: r[key] }));
   const lists = buildLists(forLists(rows), { weekVol, now });
   return {
     updatedAt: now,
     partial: candles.some((c) => !c),
+    candleErrors: candles.errors?.length || undefined,
     periods: {
-      h1: lead(hours.map((h) => ({ ...h, trades1h: h.buys1h + h.sells1h })), 'trades1h'),
-      h24: lead(all.map((r) => ({ ...r, trades24: r.buys + r.sells })), 'trades24'),
-      d7: lead(tokens, 'vol7d'),
-      d30: lead(tokens, 'vol30d'),
+      h1: leaders(hours.map((h) => ({ ...h, trades1h: h.buys1h + h.sells1h })), 'trades1h'),
+      h24: leaders(all.map((r) => ({ ...r, trades24: r.buys + r.sells })), 'trades24'),
+      d7: leaders(tokens, 'vol7d'),
+      d30: leaders(tokens, 'vol30d'),
     },
     tokens,
     tokens7d: slim(lists.tokens7d),
+    rows: [...forLists(new Map(cands.map((c) => [c.address, c]))).values()], // for the page to build the 7-day list itself
   };
 }
 

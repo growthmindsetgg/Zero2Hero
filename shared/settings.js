@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS = {
     hideRepeats: true, // skip copy-paste tokens (same launcher, same symbol, 3+ times)
     launchpads: [], // empty = all launchpads
   },
-  // "MonKing logic": situational signals that pin a token even if it misses your filters.
+  // "Zero2Hero logic": situational signals that pin a token even if it misses your filters.
   smart: {
     enabled: true,
     minSignals: 2,

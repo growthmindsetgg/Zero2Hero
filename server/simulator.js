@@ -65,7 +65,7 @@ export function simHit(multiple = 1.3, overrides = {}) {
   });
 }
 
-/** Fails the user's filters but trips several MonKing logic signals. */
+/** Fails the user's filters but trips several Zero2Hero logic signals. */
 export function simSmart() {
   return simLaunch({
     createdAt: Date.now() - 12 * 60_000,

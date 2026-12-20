@@ -1,0 +1,22 @@
+# Always-on Zero2Hero on any small Linux server (VPS), behind a Cloudflare named tunnel.
+# No ports are opened to the internet: cloudflared connects out to Cloudflare, which serves your domain over https.
+#
+#   1. Put the tunnel token in a file named .env next to this one:   TUNNEL_TOKEN=eyJ...
+#   2. In the Cloudflare dashboard, set the tunnel's public hostname to point at  http://app:8787
+#   3. docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - zero2hero-data:/app/data
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    depends_on:
+      - app
+volumes:
+  zero2hero-data:

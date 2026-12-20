@@ -1,0 +1,89 @@
+// Publishes the site to Vercel as static files, with /config.json naming the live-data server.
+//   node scripts/vercel-deploy.mjs https://your-data-server.example   (default: the address in data/public-url.txt)
+// Vercel only serves the page; the live data keeps coming from the Zero2Hero server (this PC or a VPS), which
+// the page reads directly, so Vercel's request quota isn't spent on live updates. Needs the Vercel CLI, logged in
+// (`vercel login`). The first run creates the Vercel project "zero2hero"; later runs reuse it (.vercel-site/.vercel).
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const OUT = `${ROOT}.vercel-site`;
+const PROJECT = process.env.ZERO2HERO_VERCEL_PROJECT || 'zero2hero';
+
+const read = (f) => (existsSync(f) ? readFileSync(f, 'utf8').trim() : '');
+const api = (process.argv[2] || read(`${ROOT}data/public-url.txt`).split('\n')[0]).replace(/\/+$/, '');
+if (!/^https:\/\/[^/\s]+$/.test(api)) {
+  console.error('[vercel] no data server address (pass one, or start node scripts/public.mjs first)');
+  process.exit(1);
+}
+
+if (!process.argv.includes('--no-build')) {
+  const r = spawnSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--config', 'web/vite.config.js'], { cwd: ROOT, stdio: 'inherit' });
+  if (r.status) process.exit(r.status);
+}
+
+// Fresh copy of the built site; keep .vercel (the project link) between runs.
+mkdirSync(OUT, { recursive: true });
+for (const f of ['index.html', 'assets', 'config.json', 'vercel.json', 'favicon.svg', 'favicon.ico', 'apple-touch-icon.png']) rmSync(`${OUT}/${f}`, { recursive: true, force: true });
+cpSync(`${ROOT}web/dist`, OUT, { recursive: true });
+writeFileSync(`${OUT}/config.json`, JSON.stringify({ api, updatedAt: new Date().toISOString() }) + '\n');
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' https: data: blob:",
+  "media-src 'self' blob: data:",
+  `connect-src 'self' ${api}`,
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'none'",
+].join('; ');
+writeFileSync(
+  `${OUT}/vercel.json`,
+  JSON.stringify(
+    {
+      cleanUrls: true,
+      headers: [
+        {
+          source: '/(.*)',
+          headers: [
+            { key: 'Content-Security-Policy', value: CSP },
+            { key: 'X-Content-Type-Options', value: 'nosniff' },
+            { key: 'Referrer-Policy', value: 'no-referrer' },
+            { key: 'X-Frame-Options', value: 'DENY' },
+            { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+          ],
+        },
+        { source: '/config.json', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
+        { source: '/assets/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+      ],
+    },
+    null,
+    2,
+  ),
+);
+
+const vercel = process.platform === 'win32' ? 'vercel.cmd' : 'vercel';
+const run = (args) => spawnSync(vercel, args, { cwd: OUT, encoding: 'utf8', shell: process.platform === 'win32' });
+if (!existsSync(`${OUT}/.vercel/project.json`)) {
+  const l = run(['link', '--yes', '--project', PROJECT]);
+  if (l.status) {
+    process.stderr.write(l.stderr || '');
+    console.error('[vercel] could not link the project (is the Vercel CLI logged in? run: vercel login)');
+    process.exit(1);
+  }
+}
+console.log(`[vercel] deploying, live data from ${api}`);
+const r = run(['deploy', '--prod', '--yes']);
+process.stderr.write(r.stderr || '');
+if (r.status) {
+  console.error('[vercel] deploy failed');
+  process.exit(r.status || 1);
+}
+const url = (r.stdout.match(/https:\/\/\S+\.vercel\.app/g) || []).pop();
+console.log(`[vercel] deployed ${url ?? ''}`);

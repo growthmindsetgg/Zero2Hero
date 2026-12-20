@@ -42,6 +42,19 @@ function banner(url) {
   console.log(`\n${bar}\n  Zero2Hero is live at  ${url}\n${bar}\n`);
 }
 
+// The Vercel copy of the site (scripts/vercel-deploy.mjs) needs to know this server's address. Once it has been
+// deployed (or with ZERO2HERO_VERCEL=1), re-publish it whenever the address changes.
+const VERCEL_ON = process.env.ZERO2HERO_VERCEL === '1' || (process.env.ZERO2HERO_VERCEL !== '0' && existsSync(`${ROOT}.vercel-site/.vercel/project.json`));
+let vercelFor = '';
+function publishToVercel(url) {
+  if (!VERCEL_ON || !/^https:\/\//.test(url) || url === vercelFor) return;
+  vercelFor = url;
+  const p = spawn(process.execPath, ['scripts/vercel-deploy.mjs', url, '--no-build'], { cwd: ROOT, stdio: 'inherit' });
+  p.on('exit', (code) => {
+    if (code) vercelFor = ''; // try again with the next address
+  });
+}
+
 if (!process.argv.includes('--no-build')) {
   const r = spawnSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--config', 'web/vite.config.js'], { cwd: ROOT, stdio: 'inherit' });
   if (r.status) process.exit(r.status);
@@ -91,6 +104,7 @@ if (TUNNEL_TOKEN) {
       if (announced || !/Registered tunnel connection/.test(line)) return;
       announced = true;
       banner(FIXED_URL || 'your Cloudflare tunnel hostname (named tunnel connected)');
+      if (FIXED_URL) publishToVercel(FIXED_URL);
     },
   });
 } else {
@@ -101,6 +115,7 @@ if (TUNNEL_TOKEN) {
       mkdirSync(`${ROOT}/data`, { recursive: true });
       writeFileSync(`${ROOT}/data/public-url.txt`, m[0] + '\n');
       banner(m[0]);
+      publishToVercel(m[0]);
     },
   });
 }

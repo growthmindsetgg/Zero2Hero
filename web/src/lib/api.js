@@ -145,7 +145,7 @@ export function useLive(onEvent) {
       }, 40_000);
     };
     const stream = () => {
-      es = new EventSource('/api/stream');
+      es = new EventSource(base + '/api/stream');
       kick();
       es.addEventListener('ping', kick);
       es.onopen = () => dispatch({ type: 'connected', value: true });
@@ -208,14 +208,44 @@ export function useLive(onEvent) {
 const POLL_MS = 2000;
 const POLL_HIDDEN_MS = 5000;
 
+// Where the live data comes from. Normally the server that served this page (''). The Vercel copy of the site
+// ships a /config.json naming the data server instead, re-published whenever that address changes; it is
+// read again after repeated failures, in case the address moved.
+let base = '';
+let failures = 0;
+async function resolveBase() {
+  try {
+    const r = await fetch('/config.json', { cache: 'no-store' });
+    if (!r.ok) return;
+    const { api } = await r.json();
+    if (typeof api === 'string' && /^https:\/\/[^/\s]+$/.test(api.replace(/\/+$/, ''))) base = api.replace(/\/+$/, '');
+  } catch {
+    /* served by the data server itself: keep '' */
+  }
+}
+const ready = resolveBase();
+async function noteFailure() {
+  if (++failures % 3 === 0) await resolveBase();
+}
+
 async function get(path) {
-  const r = await fetch(path, { cache: 'no-store' });
+  await ready;
+  let r;
+  try {
+    r = await fetch(base + path, { cache: 'no-store' });
+  } catch (e) {
+    await noteFailure();
+    throw e;
+  }
+  if (!r.ok) await noteFailure();
+  else failures = 0;
   if (!r.ok) throw new Error(r.statusText);
   return r.json();
 }
 
 async function call(method, path, body) {
-  const r = await fetch(path, {
+  await ready;
+  const r = await fetch(base + path, {
     method,
     headers: body ? { 'content-type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
